@@ -1,13 +1,15 @@
 {
-  "name": "bowling-roll",
+  "name": "summon-a-pet-army",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "build:dev": "vite build --mode development",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "simulate": "node tools/simulate.mjs",
+    "sync:shared": "node tools/sync-shared.mjs"
   },
   "dependencies": {
     "@colyseus/sdk": "^0.18.6",

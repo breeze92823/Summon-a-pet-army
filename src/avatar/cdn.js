@@ -4,7 +4,10 @@
 // it would load. Pure string-building only — avatar/loader.js is the
 // sole consumer. Ported from Clean Leaves for Loot.
 
-const AVATAR_CDN = 'https://static.bloxity.io/avatars'
+import { environment } from '../bloxity.js'
+
+// From the environment the platform told the game, never a fixed host.
+const avatarCdn = () => `${environment().staticUrl}/avatars`
 
 // The SDK's own "nothing equipped" sentinels — '' / 'undefined' (as literal
 // strings) / null for hats/back items — collapsed to one check so callers
@@ -25,6 +28,7 @@ export const AVATAR_SLOTS = [
   { key: 'legRId', kind: 'part', type: 'legs', side: 'R', replaces: 'default_leg_R' },
   { key: 'hatId', kind: 'item', type: 'hats', attach: 'Neck1' },
   { key: 'backId', kind: 'item', type: 'back', attach: 'Spine2' },
+  // Used only when the SDK cannot list its accessory slots (loader.js prefers the registry).
   // Hair and masks load exactly like hats (same folders, same anchor).
   { key: 'hairId', kind: 'item', type: 'hats', attach: 'Neck1', at: [0, 0.8, 0] },
   { key: 'maskId', kind: 'item', type: 'hats', attach: 'Neck1', at: [0, 0.8, 0] },
@@ -38,18 +42,18 @@ export const AVATAR_SLOTS = [
 
 export function partUrl(slot, id) {
   const suffix = slot.side ? `_${slot.side}` : ''
-  return `${AVATAR_CDN}/parts/${slot.type}/${id}${suffix}.glb`
+  return `${avatarCdn()}/parts/${slot.type}/${id}${suffix}.glb`
 }
 
 export function itemUrls(slot, id) {
   return {
-    mesh: `${AVATAR_CDN}/items/${slot.type}/${id}.obj`,
-    texture: `${AVATAR_CDN}/textures/${slot.type}/${id}.png`,
+    mesh: `${avatarCdn()}/items/${slot.type}/${id}.obj`,
+    texture: `${avatarCdn()}/textures/${slot.type}/${id}.png`,
   }
 }
 
 export function skinUrl(id) {
-  return `${AVATAR_CDN}/skins/${id}.png`
+  return `${avatarCdn()}/skins/${id}.png`
 }
 
 // The skin with the worn face, shirt and pants drawn on, built by hand for
@@ -58,12 +62,13 @@ export function skinUrl(id) {
 export function composedSkinUrl(equipped) {
   if (!equipped) return null
   const { skinId, pantsId, shirtId, faceId } = equipped
-  if (!isEquipped(pantsId) && !isEquipped(shirtId) && !isEquipped(faceId)) return null
+  if (![pantsId, shirtId, faceId, equipped.makeupId].some(isEquipped)) return null
   let name = `s${isEquipped(skinId) ? skinId : 0}`
   if (isEquipped(pantsId)) name += `_pn${pantsId}`
   if (isEquipped(shirtId)) name += `_sh${shirtId}`
   if (isEquipped(faceId)) name += `_fc${faceId}`
-  return `https://api.bloxity.io/v1/avatar/skin-texture/${name}.png`
+  if (isEquipped(equipped.makeupId)) name += `_mu${equipped.makeupId}`
+  return `${environment().apiUrl}/v1/avatar/skin-texture/${name}.png`
 }
 
 // --- Catalogue ---------------------------------------------------------
@@ -71,7 +76,6 @@ export function composedSkinUrl(equipped) {
 // (`assetPaths` per item) rather than a URL pattern, so an item stored
 // somewhere unexpected still loads. Cached by id; a failed lookup resolves to
 // null so callers fall back to the pattern URLs above.
-const AVATAR_API = 'https://api.bloxity.io'
 const catalogue = new Map()
 
 export function describeItem(id) {
@@ -79,7 +83,7 @@ export function describeItem(id) {
   const key = String(id)
   let request = catalogue.get(key)
   if (!request) {
-    request = fetch(`${AVATAR_API}/v1/avatar/items/${encodeURIComponent(key)}`)
+    request = fetch(`${environment().apiUrl}/v1/avatar/items/${encodeURIComponent(key)}`)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         return res.json()
@@ -93,21 +97,5 @@ export function describeItem(id) {
 // `assetPaths` entries are host-relative ('/avatars/...') or absolute.
 export function assetUrl(path) {
   if (!path) return null
-  return path.startsWith('http') ? path : `https://static.bloxity.io${path}`
-}
-
-export function hatObjUrl(id) {
-  return isEquipped(id) ? `${AVATAR_CDN}/items/hats/${id}.obj` : null
-}
-
-export function hatTextureUrl(id) {
-  return isEquipped(id) ? `${AVATAR_CDN}/textures/hats/${id}.png` : null
-}
-
-export function backObjUrl(id) {
-  return isEquipped(id) ? `${AVATAR_CDN}/items/back/${id}.obj` : null
-}
-
-export function backTextureUrl(id) {
-  return isEquipped(id) ? `${AVATAR_CDN}/textures/back/${id}.png` : null
+  return path.startsWith('http') ? path : `${environment().staticUrl}${path}`
 }

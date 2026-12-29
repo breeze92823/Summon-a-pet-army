@@ -20,6 +20,8 @@ import {
   TextureLoader,
 } from 'three'
 import { MATERIAL_PBR, PLAYER_DIMS, PROPORTIONS, RIG, RIG_HEIGHT, clamp } from '../config.js'
+import { Matrix4 } from 'three'
+import { accessorySlots, accessoryUrls } from '../bloxity.js'
 import { AVATAR_SLOTS, assetUrl, composedSkinUrl, describeItem, isEquipped, itemUrls, partUrl, skinUrl } from './cdn.js'
 
 const HAT_LIFT = 0.8
@@ -199,6 +201,41 @@ async function applyItem(root, slot, id) {
   anchor.add(object)
 }
 
+// An accessory from the SDK registry: authored in the body's rest pose, so it hangs on its bone with
+// restInverse(bone) x translate(origin); pairs get a mirrored copy on the other side.
+async function applyAccessory(root, slot, id) {
+  const urls = accessoryUrls(slot.field, id)
+  const bone = root.nodes[slot.bone]
+  if (!urls?.mesh || !bone) return
+  let object
+  let texture = null
+  try {
+    object = await objLoader.loadAsync(urls.mesh)
+    if (urls.texture) texture = configureItemTexture(await textureLoader.loadAsync(urls.texture))
+  } catch {
+    if (!object) return
+  }
+  const material = new MeshStandardMaterial(texture ? { map: texture, alphaTest: 0.4, ...MATERIAL_PBR.PLAYER } : { color: '#cccccc', ...MATERIAL_PBR.PLAYER })
+  object.traverse((o) => {
+    if (o.isMesh) o.material = material
+  })
+  const o = slot.origin
+  const origin = Array.isArray(o) ? o : [o?.x ?? 0, o?.y ?? 0, o?.z ?? 0]
+  const hang = (node, mirrored) => {
+    const rest = root.restInverse?.[node.name]
+    const copy = mirrored ? object.clone() : object
+    const local = rest ? rest.clone() : new Matrix4()
+    if (mirrored) local.multiply(new Matrix4().makeScale(-1, 1, 1))
+    local.multiply(new Matrix4().makeTranslation(...origin))
+    copy.matrixAutoUpdate = false
+    copy.matrix.copy(local)
+    node.add(copy)
+  }
+  if (['Neck1'].includes(slot.bone) && !root.restInverse) object.position.set(0, HAT_LIFT, 0)
+  hang(bone, false)
+  if (slot.mirrorBone && root.nodes[slot.mirrorBone]) hang(root.nodes[slot.mirrorBone], true)
+}
+
 // A hat can insist on a head ('-1' = the stock one) because it is modelled
 // around it; a custom head would poke through. The portal applies this when
 // the hat is equipped, but looks reaching us another way (e.g. a remote
@@ -224,12 +261,14 @@ export async function attachEquippedAccessories(root, equipped, { signal, skinTe
     if (signal?.aborted) return
     await applySkin(root, equipped, skinTextureUrl)
     if (signal?.aborted) return
-    // Slots load in parallel; each one swallows its own failure.
-    await Promise.all(
-      AVATAR_SLOTS.filter((slot) => isEquipped(equipped[slot.key])).map((slot) =>
-        slot.kind === 'part' ? applyPart(root, slot, equipped[slot.key]) : applyItem(root, slot, equipped[slot.key]),
-      ),
-    )
+    // Body parts, hat and back from our table; every other accessory from the SDK's own registry, so
+    // slots Bloxity adds later appear without a code change. Each load swallows its own failure.
+    const registry = accessorySlots()
+    const mine = AVATAR_SLOTS.filter((s) => isEquipped(equipped[s.key]) && !(registry.length && registry.some((r) => r.field === s.key)))
+    await Promise.all([
+      ...mine.map((slot) => (slot.kind === 'part' ? applyPart(root, slot, equipped[slot.key]) : applyItem(root, slot, equipped[slot.key]))),
+      ...registry.filter((r) => isEquipped(equipped[r.field])).map((r) => applyAccessory(root, r, equipped[r.field])),
+    ])
   } catch (err) {
     console.warn('[avatarLoader] equipping avatar failed', err)
   }

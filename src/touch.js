@@ -1,17 +1,12 @@
-// Touch controls, shown on coarse-pointer devices (and whenever a finger touches
-// the screen; a mouse click hides them again, so hybrid devices get whichever
-// they are using). Everything feeds inputState via input.js:
+// Touch controls, shown on coarse-pointer devices (and whenever a finger touches the screen; a
+// mouse click hides them again, so hybrid devices get whichever they are using):
 //   left zone   - floating joystick (appears under the thumb) -> move, analog
-//   right zone  - one-finger drag -> look, two-finger pinch -> zoom
-//   buttons     - jump, sprint (toggle), camera mode, plus day-night/respawn
+//   right zone  - drag -> look, short tap -> punch / drum, two-finger pinch -> zoom
+//   buttons     - a large PUNCH (hold to keep punching) and a smaller JUMP
 import './touch.css'
 import { COARSE_POINTER, TOUCH } from './config.js'
-import { inputState, requestLock, setTouchMove, setTouchSprint } from './input.js'
-
-const ICONS = {
-  day: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>',
-  respawn: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v5h5"/></svg>',
-}
+import { inputState, press, setTouchMove, unpress } from './input.js'
+import { ICONS } from './ui/icons.js'
 
 function el(tag, className, html = '') {
   const e = document.createElement(tag)
@@ -19,23 +14,10 @@ function el(tag, className, html = '') {
   e.innerHTML = html
   return e
 }
-
-// A pointerdown that fires `fn` (no click delay, no focus, no emulated mouse).
-function button(className, html, fn) {
-  const b = el('button', `touch-btn ${className}`, html)
-  b.type = 'button'
-  b.addEventListener('pointerdown', (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-    fn(b)
-  })
-  return b
-}
-
 const isFinger = (e) => e.pointerType === 'touch' || e.pointerType === 'pen'
 
-// Keeps a finger's moves on its zone even when it slides off. Throws if the
-// pointer is already gone; the zone still works without capture.
+// Keeps a finger's moves on its zone even when it slides off. Throws if the pointer is already
+// gone; the zone still works without capture.
 function capture(zone, id) {
   try {
     zone.setPointerCapture(id)
@@ -44,9 +26,16 @@ function capture(zone, id) {
   }
 }
 
+let visible = false
+const listeners = new Set()
+export const touchVisible = () => visible
+export const onTouchUi = (fn) => listeners.add(fn)
 function setVisible(on) {
+  if (on === visible) return
+  visible = on
   document.body.classList.toggle('touch-ui', on)
   if (!on) setTouchMove(0, 0)
+  for (const fn of listeners) fn(on)
 }
 
 function installJoystick(zone) {
@@ -54,23 +43,20 @@ function installJoystick(zone) {
   const knob = el('div', 'joy-knob')
   base.appendChild(knob)
   zone.appendChild(base)
-
   let id = null
   let cx = 0
   let cy = 0
   let radius = 1
-
-  const release = () => {
+  const release = (e) => {
+    if (e && e.pointerId !== id) return
     id = null
     base.classList.remove('active')
     base.style.left = base.style.top = '' // back to its resting spot
     knob.style.transform = ''
     setTouchMove(0, 0)
   }
-
   zone.addEventListener('pointerdown', (e) => {
-    if (!isFinger(e)) return requestLock()
-    if (id !== null) return
+    if (id !== null || !isFinger(e)) return
     e.preventDefault()
     id = e.pointerId
     capture(zone, id)
@@ -97,28 +83,32 @@ function installJoystick(zone) {
     const k = len > 0 ? live / Math.min(len, radius) : 0
     setTouchMove(dx * k, -dy * k)
   })
-  zone.addEventListener('pointerup', (e) => e.pointerId === id && release())
-  zone.addEventListener('pointercancel', (e) => e.pointerId === id && release())
+  zone.addEventListener('pointerup', release)
+  zone.addEventListener('pointercancel', release)
+  window.addEventListener('blur', () => release())
 }
 
 function installLook(zone) {
-  const fingers = new Map() // pointerId -> { x, y }
-  let pinch = 0 // finger spread last frame, 0 = not pinching
-
+  const fingers = new Map() // pointerId -> { x, y, travel, at }
+  let pinch = 0 // finger spread last move, 0 = not pinching
   const spread = () => {
     const [a, b] = fingers.values()
     return Math.hypot(a.x - b.x, a.y - b.y)
   }
   const lift = (e) => {
+    const f = fingers.get(e.pointerId)
     fingers.delete(e.pointerId)
     pinch = fingers.size >= 2 ? spread() : 0
+    if (f && e.type === 'pointerup' && f.travel < TOUCH.tapTravel && performance.now() - f.at < TOUCH.tapTime) {
+      press()
+      unpress()
+    }
   }
-
   zone.addEventListener('pointerdown', (e) => {
-    if (!isFinger(e)) return requestLock()
+    if (!isFinger(e)) return
     e.preventDefault()
     capture(zone, e.pointerId)
-    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, travel: 0, at: performance.now() })
     if (fingers.size >= 2) pinch = spread()
   })
   zone.addEventListener('pointermove', (e) => {
@@ -128,11 +118,11 @@ function installLook(zone) {
     const dy = e.clientY - f.y
     f.x = e.clientX
     f.y = e.clientY
+    f.travel += Math.abs(dx) + Math.abs(dy)
     if (fingers.size === 1) {
       inputState.look.dx += dx * TOUCH.lookScale
       inputState.look.dy += dy * TOUCH.lookScale
     } else {
-      // Fingers apart = zoom in (negative notches), together = out.
       const now = spread()
       inputState.zoom -= (now - pinch) / TOUCH.pinchPixelsPerNotch
       pinch = now
@@ -142,35 +132,36 @@ function installLook(zone) {
   zone.addEventListener('pointercancel', lift)
 }
 
-// actions: { mode, day, respawn } callbacks (the menu is Boxity's toolbar).
-export function installTouch(actions) {
+export function installTouch() {
   const root = el('div', 'touch-root')
   const left = el('div', 'touch-zone touch-left')
   const right = el('div', 'touch-zone touch-right')
   installJoystick(left)
   installLook(right)
 
-  const top = el('div', 'touch-top')
-  top.append(
-    button('small', ICONS.day, actions.day),
-    button('small', ICONS.respawn, actions.respawn),
-  )
-
-  let sprinting = false
   const cluster = el('div', 'touch-cluster')
-  cluster.append(
-    button('mode', 'CAM', actions.mode),
-    button('sprint', 'RUN', (b) => {
-      sprinting = !sprinting
-      b.classList.toggle('on', sprinting)
-      setTouchSprint(sprinting)
-    }),
-    button('jump', 'JUMP', () => {
-      inputState.jump = true
-    }),
-  )
-
-  root.append(left, right, top, cluster)
+  const punch = el('button', 'touch-btn punch', ICONS.fist)
+  punch.setAttribute('aria-label', 'Punch')
+  const jump = el('button', 'touch-btn jump', ICONS.jump)
+  jump.setAttribute('aria-label', 'Jump')
+  punch.addEventListener('pointerdown', (e) => {
+    e.preventDefault()
+    capture(punch, e.pointerId)
+    punch.classList.add('on')
+    press()
+  })
+  const off = () => {
+    punch.classList.remove('on')
+    unpress()
+  }
+  punch.addEventListener('pointerup', off)
+  punch.addEventListener('pointercancel', off)
+  jump.addEventListener('pointerdown', (e) => {
+    e.preventDefault()
+    inputState.jump = true
+  })
+  cluster.append(jump, punch)
+  root.append(left, right, cluster)
   document.body.appendChild(root)
 
   setVisible(COARSE_POINTER)
@@ -179,8 +170,9 @@ export function installTouch(actions) {
     'pointerdown',
     (e) => {
       if (isFinger(e)) setVisible(true)
-      else if (e.pointerType === 'mouse') setVisible(false)
+      else if (e.pointerType === 'mouse' && !COARSE_POINTER) setVisible(false)
     },
     { capture: true },
   )
+  return { setAction: (icon) => (punch.innerHTML = ICONS[icon]) }
 }

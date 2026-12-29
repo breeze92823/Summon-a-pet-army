@@ -1,184 +1,555 @@
-import { ACESFilmicToneMapping, Clock, Group, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
-import { CAMERA, graphicsPreset, RENDER } from './config.js'
+import { Clock, NeutralToneMapping, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
+import { CAMERA, COARSE_POINTER, JUICE, graphicsPreset } from './config.js'
+import { PLOT, WILD, plotToWorld } from './shared/layout.js'
+import { DRUMS, PLOTS, SHOP, SPECIES, UPGRADES, zoneById } from './shared/balance.js'
+import { activePets, dayPhase, fmt, moveSpeed } from './shared/rules.js'
 import * as bloxity from './bloxity.js'
-import { install as installInput, onKey } from './input.js'
+import { audio } from './audio.js'
+import { inputState, install as installInput, onKey } from './input.js'
 import { installTouch } from './touch.js'
-import { createPlayerBody, interpolate as interpolatePlayer, player, resetPlayer, respawn } from './player.js'
-import { setCameraSensitivity, syncYawToPlayer, update as updateCamera } from './camera.js'
-import { onModeChanged, toggleMode } from './modes.js'
-import { bodyCount, initPhysics, stepPhysics } from './physics.js'
+import { createPlayerBody, interpolate, placePlayer, player } from './player.js'
+import { fovKick, getYaw, setCameraSensitivity, setMotion, setView, shake, update as updateCamera } from './camera.js'
+import { colliderCount, initPhysics, stepPhysics } from './physics.js'
 import { createLighting } from './lighting.js'
-import { buildGround, createWorld, landColliders } from './world.js'
-import { createPostFx } from './postfx.js'
-import { setNeonBloom } from './propkit.js'
-import { buildDefaultCharacter, loadBaseCharacter } from './avatar/character.js'
-import { applyProportions, attachEquippedAccessories } from './avatar/loader.js'
-import { disposeAnimator, makeAnimator } from './avatar/animator.js'
+import { createNumbers, createParticles, SPRITE } from './gfx/fx.js'
+import { createBatch } from './creatures/batch.js'
+import { createZones, zone } from './zones/index.js'
+import { createPerf } from './perf.js'
+import { G, emit, me, on } from './game/ctx.js'
+import { Avatar, localLook } from './game/avatar.js'
+import { addWild, clearWild, setWild, updateWild, wild } from './game/wildlife.js'
+import { boss, bossAttack, clearBoss, moveBoss, setBoss, updateBoss } from './game/boss.js'
+import { Squad } from './game/pets.js'
+import { engagedSpot, onHp, onPetHit, onPunched, setCombatHooks, updateCombat } from './game/combat.js'
+import { cancelSummonShow, onDefeated, onGone, onReleased, onSummoned, summoning, updateCard, updateSummon } from './game/summon.js'
+import { atHome, canUpgradeHere, drumAction, leaveCamps, onBeat, refreshCamps, updateCamps } from './game/camps.js'
+import { updateTutorial } from './game/tutorial.js'
+import { connect } from './net/index.js'
+import { Crowd } from './game/crowd.js'
+import { installLayout } from './ui/layout.js'
+import { cover, flyCoins, installHud, pressPrompt, refresh, setPrompt, netMessage, showReward, toast, uncover, ui, updateHud } from './ui/hud.js'
+import { ICONS } from './ui/icons.js'
+import { installPlates, updatePlates, want } from './ui/plates.js'
+import { CALM_KEY, closeDown, closeWindow, installWindows, openDown, openOffline, openShop, openSign, openTips, openUpgrades, windowOpen, zoneName } from './ui/windows.js'
+import { portrait } from './ui/portraits.js'
+import './ui/style.css'
 
-// Boot order: Bloxity SDK -> renderer -> Rapier (async wasm) -> ground + sky + lighting,
-// player body -> avatar (async, swaps in when ready) -> loop. The SDK is optional at every step.
-let lighting = null
-let renderer = null
-let postfx = null
-
-// Settings come from the portal's settings menu (or their defaults offline).
-function applySetting(key, value) {
-  if (key === 'camera_sensitivity') setCameraSensitivity(value)
-  else if (key === 'fullscreen') bloxity.requestFullscreen(value)
-  else if (key === 'graphics_quality' && renderer) {
-    const next = graphicsPreset(value)
-    renderer.shadowMap.enabled = next.shadows
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, next.dpr))
-    lighting?.setShadows(next)
-    postfx?.configure(next)
-    setNeonBloom(next.bloom)
-    postfx?.setSize(window.innerWidth, window.innerHeight)
-  }
+// Boot order: Bloxity SDK -> renderer -> physics -> connect -> the player's zone -> loop.
+const bootEl = document.getElementById('boot')
+function progress(share, text) {
+  bootEl?.style.setProperty('--p', `${Math.round(share * 100)}%`)
+  if (bootEl) bootEl.querySelector('small').textContent = text
+  bloxity.loadingStep(text)
 }
-bloxity.onSetting(applySetting)
+
 bloxity.init()
+progress(0.1, 'Waking up the creatures')
 
 // --- Renderer ---------------------------------------------------------------
-const preset = graphicsPreset(bloxity.settings.graphics_quality)
-renderer = new WebGLRenderer({ antialias: preset.antialias, powerPreference: 'high-performance' })
+let preset = graphicsPreset(bloxity.settings.graphics_quality)
+const renderer = new WebGLRenderer({ antialias: preset.antialias, powerPreference: 'high-performance' })
 renderer.outputColorSpace = SRGBColorSpace
-renderer.toneMapping = ACESFilmicToneMapping
-renderer.toneMappingExposure = RENDER.exposure
+renderer.toneMapping = NeutralToneMapping
 renderer.shadowMap.enabled = preset.shadows
 renderer.shadowMap.type = PCFSoftShadowMap
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.dpr))
-document.body.appendChild(renderer.domElement)
-installInput(() => bloxity.showMenu(), renderer.domElement) // Esc opens the portal menu
-
+document.body.prepend(renderer.domElement)
 const scene = new Scene()
 const camera = new PerspectiveCamera(CAMERA.fov, 1, CAMERA.near, CAMERA.far)
-postfx = createPostFx(renderer, scene, camera)
-postfx.configure(preset)
-
+let autoScale = 1
+const perf = createPerf(renderer, {
+  setScale(s) {
+    autoScale = s
+    if (s < 0.8) applyPreset({ ...preset, shadows: false })
+    resize()
+  },
+})
 function resize() {
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.dpr) * autoScale)
   renderer.setSize(window.innerWidth, window.innerHeight)
-  postfx.setSize(window.innerWidth, window.innerHeight)
   camera.aspect = window.innerWidth / window.innerHeight
   camera.updateProjectionMatrix()
 }
 window.addEventListener('resize', resize)
+
+await initPhysics()
+progress(0.3, 'Growing the Meadow')
+const lighting = createLighting(scene, renderer, preset)
+Object.assign(G, { scene, camera, renderer, lighting, preset, particles: createParticles(scene), numbers: createNumbers(scene), batch: createBatch(scene) })
+const zones = (G.zones = createZones(scene, () => preset))
+G.particles.setDensity(preset.particles)
 resize()
 
-for (const key of Object.keys(bloxity.settings)) applySetting(key, bloxity.settings[key])
-
-// --- Physics + ground + sky --------------------------------------------------
-bloxity.loadingStep('Starting physics')
-await initPhysics()
-
-lighting = createLighting(scene, renderer, preset)
-const world = createWorld(scene) // the sea and clouds
-buildGround(scene)
-landColliders()
-createPlayerBody()
-syncYawToPlayer()
-
-// --- Player avatar ----------------------------------------------------------
-// The Bloxity base rig (player.glb; procedural fallback if it fails), dressed
-// with the signed-in player's equipped cosmetics and body proportions. It
-// rebuilds on customizer edits and sign-in/out.
-const playerGroup = new Group()
-scene.add(playerGroup)
-let avatar = null
-let animator = null
-let generation = 0
-let avatarReady = false
-
-function setAvatar(next) {
-  if (avatar) playerGroup.remove(avatar)
-  disposeAnimator(animator)
-  avatar = next
-  playerGroup.add(avatar)
-  animator = makeAnimator(avatar)
+function applyPreset(next) {
+  preset = G.preset = next
+  renderer.shadowMap.enabled = next.shadows
+  lighting.setShadows(next)
+  G.particles.setDensity(next.particles)
+  zone?.applyPreset(next)
+  // Materials must recompile when shadows are switched on or off.
+  scene.traverse((o) => o.material && (o.material.needsUpdate = true))
 }
+bloxity.on('setting', (key, value) => {
+  if (key === 'camera_sensitivity') setCameraSensitivity(value)
+  else if (key === 'master_volume') audio.setMaster(value / 100)
+  else if (key === 'music_volume') audio.setMusic(value / 100)
+  else if (key === 'fullscreen') bloxity.requestFullscreen(value)
+  else if (key === 'show_fps') perf.show(value || overlay)
+  else if (key === 'graphics_quality') {
+    autoScale = 1
+    applyPreset(graphicsPreset(value))
+    resize()
+  }
+})
+const DEV = import.meta.env.DEV
+const overlay = DEV && !new URLSearchParams(location.search).has('clean') // development only
+perf.show(overlay)
 
-setAvatar(buildDefaultCharacter()) // visible immediately; replaced once the rig loads
-
-async function loadAvatar() {
-  // The SDK fires twice per change (optimistic + confirmed); only the newest load may land.
-  const mine = ++generation
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
+// Calm effects: the player's own choice (Tips window), otherwise what the system asks for.
+function applyMotion() {
+  let own = null
   try {
-    const group = await loadBaseCharacter()
-    if (mine !== generation) return
-    const equipped = bloxity.authState.user ? bloxity.getEquippedAvatar() : null
-    await attachEquippedAccessories(group, equipped, { skinTextureUrl: bloxity.getSkinTextureUrl() })
-    if (mine !== generation) return
-    applyProportions(group, bloxity.authState.user ? bloxity.getProportions() : null)
-    setAvatar(group)
-  } finally {
-    if (mine === generation) avatarReady = true
+    own = localStorage.getItem(CALM_KEY)
+  } catch {
+    // Private mode: follow the system.
   }
+  const still = own === null ? calm.matches : own === '1'
+  setMotion(still ? 0 : 1)
+  document.body.classList.toggle('calm', still)
+}
+applyMotion()
+calm.addEventListener('change', applyMotion)
+on('calm', applyMotion)
+
+// --- Player, input, interface --------------------------------------------------
+installInput(bloxity.showMenu, renderer.domElement)
+createPlayerBody()
+const avatar = new Avatar(scene)
+const squad = new Squad()
+const crowd = new Crowd()
+installLayout()
+installHud({ home: () => travel('hub') })
+installWindows(ui)
+installPlates(ui)
+const touch = installTouch()
+audio.setListener(player.renderPosition)
+player.onJump = () => audio.play('jump')
+player.onLand = () => {
+  audio.play('land')
+  G.particles.dust(player.position.x, player.position.y, player.position.z, 5)
+}
+onKey('KeyE', pressPrompt)
+onKey('KeyR', () => pressPrompt())
+setCombatHooks({ avatar: () => avatar.animator, drum: drumAction(() => avatar) })
+
+let dressed = ''
+function dress() {
+  const look = localLook()
+  const key = JSON.stringify(look?.equipped ?? null)
+  if (key !== dressed) {
+    dressed = key
+    avatar.dress(look)
+  }
+  G.link?.setLook?.(look)
+}
+bloxity.on('auth', () => {
+  me.name = bloxity.displayName()
+  dress()
+  G.link?.authChanged?.()
+})
+bloxity.on('avatar', dress)
+bloxity.on('proportions', () => {
+  avatar.setProportions(bloxity.getProportions())
+  G.link?.setLook?.(localLook())
+})
+bloxity.on('respawn', () => {
+  if (!me.p || G.travelling) return
+  closeDown()
+  G.link.send('respawn')
+})
+bloxity.on('emote', (id) => {
+  if (id && !me.down) avatar.emote(id)
+  else if (avatar.animator) avatar.animator.clip = null
+  G.link?.send('emote', { id: id ?? '' })
+})
+bloxity.on('chat', (m) => crowd.say(m, avatar))
+bloxity.on('break', (start) => {
+  G.paused = start
+  audio.hold('ad', start)
+  perf.calm()
+})
+
+// --- Travel ------------------------------------------------------------------------
+let arriving = null // the server's answer to a travel request
+async function travel(to) {
+  if (!me.p || G.travelling || me.down || (to === 'hub' && me.zone === 'hub' && atHome())) return
+  G.travelling = player.frozen = true
+  closeWindow(true)
+  setPrompt('')
+  audio.play('portal')
+  fovKick(JUICE.travelFov)
+  const answer = new Promise((resolve) => (arriving = resolve))
+  await cover(to, zoneName(to))
+  G.link.send('travel', { to })
+  const d = await Promise.race([answer, new Promise((r) => setTimeout(r, 6000, null))])
+  arriving = null
+  if (d) await enter(d)
+  uncover()
+  G.travelling = player.frozen = false
+  // Standing on the pad we arrived at must not send us away again.
+  padArmed = false
 }
 
-let signedIn = null
-bloxity.subscribeAuth((s) => {
-  const now = !!s.user
-  if (now !== signedIn) {
-    signedIn = now
-    loadAvatar() // also runs once at start to swap in the real rig
+// Shows the zone the server put us in. Same zone = only a new place (respawn).
+async function enter(d) {
+  cancelSummonShow()
+  const fresh = zone?.id !== d.zone
+  me.zone = d.zone
+  if (fresh) {
+    leaveCamps()
+    clearWild()
+    clearBoss()
+    lighting.setZone(d.zone)
+    await zones.load(d.zone, { plot: me.plot, zones: me.p.zones, preset: () => preset })
+    perf.calm()
   }
-})
-bloxity.onAvatarChanged(loadAvatar)
-bloxity.onProportionsChanged(() => applyProportions(avatar, bloxity.getProportions()))
-bloxity.onRespawnRequest(respawn)
+  placePlayer(d.x, d.z, d.yaw)
+  setView(d.yaw + Math.PI, d.zone === 'hub' ? 0.42 : CAMERA.startPitch, d.zone === 'hub' ? 16 : CAMERA.distance)
+  squad.gather(d.x, d.z, d.yaw)
+  if (d.zone === 'hub') refreshCamps(crowd.members)
+  else {
+    setWild(d.zone, d.wild)
+    setBoss(d.boss)
+  }
+  G.engaged = null
+  refresh()
+  emit('zone', d.zone)
+  chooseMusic()
+  // Compile and upload while the cover still hides it.
+  renderer.compile(scene, camera)
+  await new Promise((r) => (document.hidden ? setTimeout(r, 30) : requestAnimationFrame(() => requestAnimationFrame(r))))
+}
 
-// --- Modes + keys --------------------------------------------------------------
-onModeChanged((mode) => {
-  playerGroup.visible = mode !== 'player' // first person: you are the camera
-})
-onKey('KeyV', toggleMode)
-onKey('KeyN', () => lighting.toggleDayNight())
-onKey('KeyR', respawn)
-installTouch({ mode: toggleMode, day: () => lighting.toggleDayNight(), respawn })
+function chooseMusic() {
+  if (!me.p) return
+  if (boss?.state === 'fight' && Math.hypot(player.renderPosition.x - boss.x, player.renderPosition.z - boss.z) < 45) audio.music('boss')
+  else audio.music(me.zone === 'hub' ? (lighting.night > 0.5 ? 'night' : 'hub') : me.zone)
+}
+
+// --- Messages from the server --------------------------------------------------------
+const NO = {
+  coins: 'Not enough Coins', max: 'Already at the maximum', slots: 'No free slot', full: 'Storage is full: sell a pet first', last: 'You need at least one pet',
+  soon: 'Coming soon', locked: 'Not open yet', far: '', gone: '', down: '', videoNo: 'The video did not count',
+}
+const handlers = {
+  async welcome(d) {
+    Object.assign(me, { id: d.id, plot: d.plot, seed: d.seed, punches: d.punches, p: d.profile, hp: d.hp, down: d.down, knobs: d.knobs })
+    applyKnobs()
+    avatar.animator.down = me.down
+    player.frozen = me.down
+    if (me.down) openDown()
+    else closeDown()
+    netMessage('')
+    syncSquad()
+    emit('profile', { ...d.profile })
+    await enter({ ...d.at, wild: d.wild, boss: d.boss })
+    if (d.offline) openOffline(d.offline)
+    ready()
+  },
+  profile(patch) {
+    Object.assign(me.p, patch)
+    if ('active' in patch || 'pets' in patch) syncSquad()
+    if ('up' in patch) applyKnobs()
+    if (me.zone === 'hub' && ('active' in patch || 'pets' in patch || 'plot' in patch || 'drum' in patch)) refreshCamps(crowd.members)
+    emit('profile', patch)
+  },
+  knobs(k) {
+    me.knobs = k
+    applyKnobs()
+  },
+  arrived(d) {
+    if (arriving) arriving(d)
+    else enter(d)
+  },
+  correct(d) {
+    if (d.zone === me.zone && !G.travelling) placePlayer(d.x, d.z, player.facing, { turnCamera: false, isHome: false })
+  },
+  punched: onPunched,
+  defeated: onDefeated,
+  summoned: (d) => onSummoned(d, squad),
+  released: onReleased,
+  gone: onGone,
+  spawn: (d) => me.zone !== 'hub' && addWild(me.zone, d),
+  wildHit(d) {
+    const w = wild.get(d.i)
+    if (!w) return
+    w.angry = true
+    w.view.attack(2.6)
+    audio.play('bite', { x: w.x, z: w.zz, pitch: 0.75 })
+  },
+  wildHp(d) {
+    const w = wild.get(d.i)
+    if (!w) return
+    w.hp = w.real = d.hp
+    if (d.calm) w.angry = false
+  },
+  petHit: (d) => onPetHit(d, squad),
+  hp: onHp,
+  down() {
+    me.down = true
+    player.frozen = true
+    avatar.animator.down = true
+    closeWindow(true)
+    audio.play('down')
+    audio.duck(2.5, 0.2)
+    setTimeout(() => me.down && openDown(), 900)
+  },
+  up(d) {
+    me.down = false
+    player.frozen = G.travelling
+    avatar.animator.down = false
+    closeDown()
+    onHp(d)
+    if (d.revived) {
+      audio.play('summon')
+      G.particles.burst(player.position.x, 1, player.position.z, ['#8bf07c', '#ffffff'], 20, 7)
+    }
+  },
+  boss: (d) => d.zone === me.zone && setBoss(d),
+  bossHp: (d) => boss && (boss.hp = d.by === me.id ? Math.min(boss.hp, Math.max(0.001, d.hp)) : d.hp),
+  bossMove: moveBoss,
+  bossAttack,
+  bossWin(d) {
+    audio.play('victory', { vary: 0 })
+    audio.duck(3.5, 0.1)
+    showReward(`+$${fmt(d.coins)}`, d.unlocked ? `${zoneById(d.unlocked).name}${d.open ? ' is open!' : ' unlocked'}` : 'Boss beaten!')
+    flyCoins(window.innerWidth / 2, window.innerHeight * 0.4, 12)
+  },
+  beat: onBeat,
+  sold(d) {
+    audio.ui('buy')
+    toast(`Sold for $${fmt(d.coins)}`)
+  },
+  coins(d) {
+    audio.ui('buy')
+    toast(`+$${fmt(d.coins)}`)
+    emit('coinFly')
+  },
+  bought(d) {
+    audio.ui('buy')
+    const p = me.p
+    const text = { slot: 'New army slot!', drum: `${DRUMS[p.drum].name}!`, plot: `${PLOTS[p.plot].name}!`, upgrade: UPGRADES[d.k]?.name, boost: SHOP[d.k]?.name, video: d.name }[d.what]
+    if (text) toast(text)
+    if (d.what === 'drum' || d.what === 'plot') {
+      closeWindow(true)
+      audio.play('upgrade', { vary: 0 })
+      audio.duck(1.5)
+      shake(0.2)
+      const at = plotToWorld(me.plot, d.what === 'drum' ? PLOT.drum.x : 0, d.what === 'drum' ? PLOT.drum.z : -6)
+      G.particles.burst(at.x, 2, at.z, ['#ffd84a', '#ffffff', '#ff9b2f'], 50, 12)
+    }
+  },
+  no(d) {
+    const text = NO[d.why]
+    if (text) toast(text, true)
+    audio.ui('no')
+    if (d.type === 'travel') arriving?.(null)
+  },
+  board: (d) => {
+    board = d.rows
+    zone?.board?.set(board)
+  },
+}
+let board = []
+on('zone', (z) => z === 'hub' && zone.board?.set(board.length ? board : [{ name: me.name, value: 0 }]))
+
+function syncSquad() {
+  let pets = activePets(me.p)
+  // A pet that is being summoned joins when its light bursts.
+  if (summoning()) pets = pets.filter((p) => squad.list.some((q) => q.key === p.id) || p.id !== me.p.nextPet - 1)
+  squad.set(pets, player.renderPosition.x, player.renderPosition.z)
+}
+function applyKnobs() {
+  player.speed = moveSpeed(me.p) * (me.knobs.moveSpeed ?? 1)
+  player.jump = me.knobs.jumpPower ?? 1
+  player.gravity = me.knobs.gravity ?? 1
+}
+
+let started = false
+function ready() {
+  if (started) return
+  started = true
+  bootEl?.classList.add('gone')
+  setTimeout(() => bootEl?.remove(), 400)
+  bloxity.applySettings()
+  requestAnimationFrame(() => bloxity.notifyFirstFrame())
+  // Pictures for the windows, one at a time while playing, so the first window opens at once.
+  const ids = Object.keys(SPECIES)
+  const next = () => {
+    if (!ids.length) return
+    if (!G.travelling) portrait(ids.shift())
+    setTimeout(next, 700)
+  }
+  setTimeout(next, 2500)
+}
+
+// --- Pads, circles and signs the player stands on -------------------------------------------
+let padArmed = false
+let circle = null
+const OPEN = { upgrades: openUpgrades, shop: openShop, tips: openTips }
+let padToast = 0
+function checkGround() {
+  const p = player.renderPosition
+  if (!zone || G.travelling || me.down) return
+  const pad = zone.pads.find((a) => Math.hypot(a.x - p.x, a.z - p.z) < a.r)
+  if (!pad) padArmed = true
+  else if (padArmed) {
+    padArmed = false
+    const text = pad.to === 'hub' ? '' : zone.lockedText?.(pad.to, me.p.zones)
+    if (text) {
+      if (G.time - padToast > 1) toast(text, true)
+      padToast = G.time
+      audio.ui('no')
+    } else travel(pad.to)
+  }
+  if (me.zone !== 'hub') return
+  const c = zone.triggers.find((t) => Math.hypot(t.x - p.x, t.z - p.z) < t.r)
+  if (c !== circle) {
+    // Leaving the circle closes its window, stepping in opens it.
+    if (circle && windowOpen() === circle.id) closeWindow()
+    circle = c
+    if (c) OPEN[c.id]()
+  }
+  if (!windowOpen() && me.p.tut >= 6 && canUpgradeHere(PLOT.drumSign)) setPrompt('drum', `<span class="ico">${ICONS.drum}</span>UPGRADE DRUM`, () => openSign('drum'))
+  else if (!windowOpen() && me.p.tut >= 6 && canUpgradeHere(PLOT.plotSign)) setPrompt('plot', `<span class="ico">${ICONS.fence}</span>UPGRADE CAMP`, () => openSign('plot'))
+  else setPrompt('')
+}
 
 // --- Loop -------------------------------------------------------------------
 const clock = new Clock()
-let shownLoading = true
-let readySince = 0
-
+let stepIn = 0
+let slow = 0
+let icon = ''
+let pointed = ''
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.1) // clamp huge frames (tab switch, breakpoint)
-  const elapsed = clock.elapsedTime
-
-  stepPhysics(dt) // runs the player controller + world at the fixed rate, interpolates bodies
-  interpolatePlayer()
-
+  const real = clock.getDelta()
+  const dt = Math.min(real, 0.1)
+  if (!me.p || !zone) return
+  if (G.paused) return
+  const began = performance.now()
+  G.time += dt
+  stepPhysics(dt)
+  interpolate()
   const p = player.renderPosition
-  playerGroup.position.set(p.x, p.y, p.z)
-  playerGroup.rotation.y = player.facing
-  animator?.update(dt, {
-    grounded: player.grounded,
-    speed: Math.hypot(player.velocity.x, player.velocity.z),
-    verticalVelocity: player.velocity.y,
-    turn: 0,
-  })
+  const speed = Math.hypot(player.velocity.x, player.velocity.z)
+
+  // A hit holds its breath: creatures almost stop for a few hundredths of a second.
+  G.hitStop -= dt
+  const act = G.hitStop > 0 ? dt * 0.08 : dt
+
+  const target = updateCombat(dt)
+  avatar.update(act, p.x, p.y, p.z, player.facing, player.grounded, speed, player.velocity.y)
+  updateWild(act)
+  updateBoss(act)
+  me.home = atHome()
+  squad.update(act, p.x, p.z, player.facing, speed, engagedSpot(), me.home ? me.plot : -1)
+  crowd.update(dt)
+  updateCamps(dt, squad, want)
+  updateSummon(dt)
+  zone.update?.(dt, G.link.now())
+
+  // Footsteps, dust and drifting motes
+  if (player.grounded && speed > 3 && (stepIn -= dt * speed) < 0) {
+    stepIn = 3.6
+    audio.play('step', { vary: 0.2 })
+    if (preset.detail > 0.5) G.particles.spawn(p.x, p.y + 0.1, p.z, 0, 0.6, 0, 0.4, 0.3, 0.8, '#f2ecd2', SPRITE.puff)
+  }
+  weather(dt, p)
 
   updateCamera(camera, dt)
-  world.update(dt, elapsed)
-  lighting.update(dt, playerGroup.position)
-  postfx.render()
+  lighting.update(dt, p)
+  G.particles.update(dt)
+  G.numbers.update(dt)
+  G.batch.flush()
 
-  // Loading ends once the scene has drawn and the avatar has had its chance (max ~5 s).
-  if (shownLoading) {
-    readySince += dt
-    if (avatarReady || readySince > 5) {
-      shownLoading = false
-      bloxity.notifyFirstFrame()
-    }
+  for (const w of wild.values()) {
+    if (w.state === 'wild' && w.leaving <= 0) want('wild', w, w.x, w.top + 0.25, w.zz, 34)
   }
+  crowd.plates(want)
+  updatePlates()
+  updateCard()
+  updateHud(dt)
+  checkGround()
+  if ((slow -= dt) < 0) {
+    slow = 0.2
+    updateTutorial()
+    chooseMusic()
+    // New players keep the bright day of the first minutes.
+    lighting.setNight(me.p.tut >= 6 && (me.knobs.timeOfDay === 'night' || dayPhase(G.link.now()).night))
+    const next = target === 'drum' ? 'drum' : 'fist'
+    if (next !== icon) touch.setAction((icon = next))
+    const cur = target && !touchVisibleNow() ? 'pointer' : ''
+    if (cur !== pointed) renderer.domElement.style.cursor = pointed = cur
+  }
+  audio.ambience(dt, lighting.night > 0.5)
+  G.link.pose?.(p, player.facing, speed, me.zone)
+  renderer.render(scene, camera)
+  perf.frame(real * 1000, performance.now() - began)
 })
+const touchVisibleNow = () => COARSE_POINTER
 
+let moteIn = 0
+const WEATHER = { snow: ['#ffffff', SPRITE.flake, -1.6], leaves: ['#e89a3c', SPRITE.leaf, -1.3], confetti: ['#ff7ab0', SPRITE.brick, -1.8], petals: ['#ffc2dc', SPRITE.leaf, -1], embers: ['#ff9a3c', SPRITE.dot, 1.2] }
+const MIX = ['#ff7ab0', '#ffd84a', '#7ce8ff', '#8bf07c']
+function weather(dt, p) {
+  if ((moteIn -= dt) > 0) return
+  moteIn = 0.16 / Math.max(0.3, preset.particles)
+  const a = Math.random() * 6.28
+  const r = 3 + Math.random() * 16
+  const x = p.x + Math.sin(a) * r
+  const z = p.z + Math.cos(a) * r
+  const w = WEATHER[me.knobs.weather]
+  if (w) {
+    moteIn /= 4
+    G.particles.spawn(x, w[2] > 0 ? 0.3 : 9 + Math.random() * 4, z, Math.random() - 0.5, w[2] * (1 + Math.random()), Math.random() - 0.5, 5, 0.22, 0.22, me.knobs.weather === 'confetti' ? MIX[Math.floor(Math.random() * 4)] : w[0], w[1], me.knobs.weather === 'embers' ? 0.8 : 0, 0, 0, 1.5)
+  } else if (lighting.night > 0.5) G.particles.spawn(x, 0.6 + Math.random() * 2.4, z, Math.random() - 0.5, 0.2, Math.random() - 0.5, 3, 0.16, 0.2, '#d8ff7a', SPRITE.dot, 0.9) // fireflies
+  else G.particles.spawn(x, 0.4 + Math.random() * 4, z, 0.3, 0.12, 0.2, 4, 0.09, 0.12, zone.motes ?? '#ffffff', SPRITE.dot, 0.5)
+  if (zone.torches) for (const t of zone.torches) if (Math.hypot(t.x - p.x, t.z - p.z) < 40) G.particles.spawn(t.x, t.y, t.z, (Math.random() - 0.5) * 0.5, 1.6, (Math.random() - 0.5) * 0.5, 0.5, 0.6, 0.1, '#ff9a2e', SPRITE.dot, 0.8)
+}
+
+// --- Connect -----------------------------------------------------------------------
+progress(0.55, 'Finding a camp for you')
+G.link = await connect({
+  onMessage: (type, data) => handlers[type]?.(data),
+  crowd,
+  look: localLook,
+  status: netMessage,
+  toast,
+})
+crowd.onCamps = () => refreshCamps(crowd.members)
+dressed = ''
+dress()
+G.link.start()
 window.addEventListener('beforeunload', bloxity.teardown)
 
-// Dev-only console hook, e.g. __game.teleport(-24, 0, 6, Math.PI / 2)
-if (import.meta.env.DEV) {
-  const teleport = (x, y, z, facing = player.facing) => {
-    resetPlayer({ x, y, z }, facing)
-    syncYawToPlayer()
+if (DEV) {
+  window.__game = {
+    G, me, player, scene, renderer, camera, wild, squad, crowd, audio, perf, setView, inputState, lighting, SPECIES, WILD,
+    // Moves the player at once; offline the rules are told too, so they do not put us back.
+    place(x, z, yaw) {
+      placePlayer(x, z, yaw)
+      const s = G.link.world?.players.get('local')
+      if (s) Object.assign(s, { x, z })
+    },
+    travel,
+    get boss() {
+      return boss
+    },
+    get zone() {
+      return zone
+    },
+    view: getYaw,
+    colliders: colliderCount,
+    info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, ...renderer.info.memory, programs: renderer.info.programs.length }),
   }
-  window.__game = { player, scene, renderer, camera, postfx, bodies: bodyCount, toggleMode, teleport }
 }

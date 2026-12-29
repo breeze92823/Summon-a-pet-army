@@ -1,218 +1,166 @@
-import {
-  AdditiveBlending,
-  BackSide,
-  BufferGeometry,
-  Color,
-  DirectionalLight,
-  Float32BufferAttribute,
-  Fog,
-  HemisphereLight,
-  Mesh,
-  PMREMGenerator,
-  PointLight,
-  Points,
-  PointsMaterial,
-  Scene,
-  ShaderMaterial,
-  SphereGeometry,
-  Vector3,
-} from 'three'
-import { FOG, LIGHT, TIME_OF_DAY } from './config.js'
-import { mulberry32 } from './textures.js'
+// Sky, sun, sky light and fog of the current zone, blended between day and night (SKIES).
+//  - one gradient sky dome with painted clouds, a sun / moon disc and stars, in a single draw
+//  - a hemisphere fill + one shadow-casting sun whose shadow box follows the player
+import { BackSide, Color, DirectionalLight, Fog, HemisphereLight, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from 'three'
+import { LIGHT, SKIES } from './config.js'
+import { fbm, mulberry32, toTexture } from './textures.js'
 
-// All scene lighting, blended between two moods (TIME_OF_DAY.day / .night):
-//  - a gradient sky shader with a sun/moon disc and glow
-//  - image-based lighting: the sky is baked into a PMREM environment map, so
-//    every PBR material picks up matching ambient light and reflections
-//    (re-baked as the mood changes)
-//  - a hemisphere fill + one shadow-casting directional sun whose shadow box
-//    follows the player (full shadow resolution over a small area)
-//  - warm point-light lamps that switch on at night, with emissive bulbs
-//  - distance fog in the horizon colour, stars at night, and tone-mapping
-//    exposure, all following the same blend.
 const SKY_RADIUS = 500
 
-const skyVertex = /* glsl */ `
-  varying vec3 vDir;
-  void main() {
-    vDir = normalize(position);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }`
-const skyFragment = /* glsl */ `
-  uniform vec3 top;
-  uniform vec3 bottom;
-  uniform vec3 sunDir;
-  uniform vec3 sunColor;
-  varying vec3 vDir;
-  void main() {
-    float h = vDir.y;
-    vec3 col = mix(bottom, top, smoothstep(-0.05, 0.55, h));
-    float d = max(dot(normalize(vDir), sunDir), 0.0);
-    col += sunColor * (pow(d, 900.0) * 6.0 + pow(d, 24.0) * 0.25); // disc + halo
-    col = mix(col, bottom * 0.85, smoothstep(0.0, -0.25, h));      // darker below the horizon
-    gl_FragColor = vec4(col, 1.0);
-  }`
-
-function sunDirection(elevationDeg, azimuthDeg, out) {
-  const el = (elevationDeg * Math.PI) / 180
-  const az = (azimuthDeg * Math.PI) / 180
-  return out.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize()
+// R = cloud cover, G = stars; tiles in both directions.
+function skyTexture() {
+  const n = 512
+  const big = fbm(n, 4, 6, 77)
+  const thin = fbm(n, 9, 5, 131)
+  const c = document.createElement('canvas')
+  c.width = c.height = n
+  const g = c.getContext('2d')
+  const img = g.createImageData(n, n)
+  for (let i = 0; i < n * n; i++) {
+    const v = big[i] * 0.72 + thin[i] * 0.28
+    const cover = Math.min(1, Math.max(0, (v - 0.5) * 5.2))
+    img.data[i * 4] = cover * 255
+    img.data[i * 4 + 3] = 255
+  }
+  const rand = mulberry32(5)
+  for (let k = 0; k < 420; k++) {
+    const i = Math.floor(rand() * n) * n + Math.floor(rand() * n)
+    img.data[i * 4 + 1] = 110 + rand() * 145
+  }
+  g.putImageData(img, 0, 0)
+  return toTexture(c, { anisotropy: 4 })
 }
 
-function makeStars(count = 1400) {
-  const rand = mulberry32(7)
-  const pos = []
-  for (let i = 0; i < count; i++) {
-    const u = rand() * Math.PI * 2
-    const v = Math.acos(rand() * 0.95) // upper hemisphere only
-    const r = SKY_RADIUS * 0.9
-    pos.push(Math.sin(v) * Math.cos(u) * r, Math.cos(v) * r, Math.sin(v) * Math.sin(u) * r)
-  }
-  const geo = new BufferGeometry()
-  geo.setAttribute('position', new Float32BufferAttribute(pos, 3))
-  const mat = new PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false, blending: AdditiveBlending })
-  const stars = new Points(geo, mat)
-  stars.renderOrder = -1
-  return stars
+const vertexShader = /* glsl */ `
+  varying vec3 vDir;
+  void main() {
+    vDir = position;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }`
+const fragmentShader = /* glsl */ `
+  uniform vec3 top; uniform vec3 bottom; uniform vec3 cloud; uniform vec3 sunDir; uniform vec3 sunColor;
+  uniform float cloudAmount; uniform float stars; uniform float drift;
+  uniform sampler2D map;
+  varying vec3 vDir;
+  void main() {
+    vec3 d = normalize(vDir);
+    vec3 col = mix(bottom, top, smoothstep(-0.02, 0.5, d.y));
+    float s = max(dot(d, sunDir), 0.0);
+    col += sunColor * (smoothstep(0.9994, 0.9998, s) * 0.9 + pow(s, 60.0) * 0.18);
+    if (d.y > 0.0) {
+      vec2 uv = d.xz / (d.y + 0.22);
+      vec2 tex = texture2D(map, uv * 0.33 + vec2(drift, drift * 0.4)).rg;
+      float fade = smoothstep(0.02, 0.2, d.y);
+      col += tex.g * texture2D(map, uv * 0.9).g * stars * fade * 1.6;
+      col = mix(col, cloud, tex.r * cloudAmount * fade * 0.92);
+    }
+    gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
+  }`
+
+function direction(elevation, azimuth, out) {
+  const el = (elevation * Math.PI) / 180
+  const az = (azimuth * Math.PI) / 180
+  return out.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el))
 }
 
 export function createLighting(scene, renderer, preset) {
-  // The two moods in use: TIME_OF_DAY, or a world's own sky (setMoods).
-  let D = TIME_OF_DAY.day
-  let N = TIME_OF_DAY.night
-
-  // --- Sky + stars ---
-  const skyMaterial = new ShaderMaterial({
-    side: BackSide,
-    depthWrite: false,
-    fog: false,
+  let D = SKIES.meadow.day
+  let N = SKIES.meadow.night
+  const mat = new ShaderMaterial({
+    side: BackSide, depthWrite: false, fog: false, toneMapped: false, vertexShader, fragmentShader,
     uniforms: {
-      top: { value: new Color(D.zenith) },
-      bottom: { value: new Color(D.horizon) },
-      sunDir: { value: new Vector3(0, 1, 0) },
-      sunColor: { value: new Color(D.sunColor) },
+      top: { value: new Color() }, bottom: { value: new Color() }, cloud: { value: new Color() },
+      sunDir: { value: new Vector3(0, 1, 0) }, sunColor: { value: new Color() },
+      cloudAmount: { value: 1 }, stars: { value: 0 }, drift: { value: 0 }, map: { value: skyTexture() },
     },
-    vertexShader: skyVertex,
-    fragmentShader: skyFragment,
   })
-  const sky = new Mesh(new SphereGeometry(SKY_RADIUS, 48, 24), skyMaterial)
+  const sky = new Mesh(new SphereGeometry(SKY_RADIUS, 32, 20), mat)
   sky.renderOrder = -2
   sky.frustumCulled = false
-  const stars = makeStars()
-  scene.add(sky, stars)
-
-  scene.fog = new Fog(D.horizon, FOG.near, FOG.far)
-
-  // --- Lights ---
-  const hemi = new HemisphereLight(D.hemiSky, D.hemiGround, D.hemiIntensity)
-  const sun = new DirectionalLight(D.sunColor, D.sunIntensity)
-  sun.castShadow = preset.shadows
-  sun.shadow.mapSize.set(preset.shadowMap, preset.shadowMap)
+  scene.fog = new Fog('#ffffff', 50, 400)
+  const hemi = new HemisphereLight()
+  const sun = new DirectionalLight()
   const r = LIGHT.shadowRange
-  Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 220 })
-  sun.shadow.bias = -0.0004
-  sun.shadow.normalBias = 0.03
-  scene.add(hemi, sun, sun.target)
+  Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 170 })
+  sun.shadow.bias = -0.0006
+  sun.shadow.normalBias = 0.06
+  scene.add(sky, hemi, sun, sun.target)
 
-  // --- Image-based lighting: bake the sky into an environment map ---
-  const pmrem = new PMREMGenerator(renderer)
-  const envScene = new Scene()
-  envScene.add(new Mesh(sky.geometry, skyMaterial))
-  let envTarget = null
-  let bakedAt = -1
-  function bakeEnvironment(night) {
-    const next = pmrem.fromScene(envScene, 0, 1, SKY_RADIUS * 2)
-    envTarget?.dispose()
-    envTarget = next
-    scene.environment = next.texture
-    bakedAt = night
-  }
-
-  // --- Lamps (none placed right now) ---
-  const lamps = [] // { light, bulb }
-  function addLamp(x, y, z, bulbMaterial) {
-    const light = new PointLight(LIGHT.lampColor, 0, LIGHT.lampDistance, 2)
-    light.position.set(x, y, z)
-    scene.add(light)
-    lamps.push({ light, bulb: bulbMaterial })
-    apply()
-    return light
-  }
-
-  // --- Day/night blend ---
-  let night = 0 // 0 = day, 1 = night
+  let night = 0
   let target = 0
+  let applied = -1
+  const a = new Vector3()
+  const b = new Vector3()
   const dir = new Vector3()
-  const tmpA = new Vector3()
-  const tmpB = new Vector3()
   const c = new Color()
-  const lerp = (a, b, t) => a + (b - a) * t
   const mix = (key, out) => out.set(D[key]).lerp(c.set(N[key]), night)
+  const lerp = (k) => D[k] + (N[k] - D[k]) * night
 
   function apply() {
-    const t = night
-    mix('zenith', skyMaterial.uniforms.top.value)
-    mix('horizon', skyMaterial.uniforms.bottom.value)
-    mix('sunColor', skyMaterial.uniforms.sunColor.value)
+    applied = night
+    const u = mat.uniforms
+    mix('zenith', u.top.value)
+    mix('horizon', u.bottom.value)
+    mix('cloud', u.cloud.value)
+    mix('sunColor', u.sunColor.value)
+    u.cloudAmount.value = lerp('cloudAmount')
+    u.stars.value = lerp('stars')
     mix('horizon', scene.fog.color)
+    scene.fog.near = lerp('fogNear')
+    scene.fog.far = lerp('fogFar')
     mix('sunColor', sun.color)
     mix('hemiSky', hemi.color)
     mix('hemiGround', hemi.groundColor)
-    sun.intensity = lerp(D.sunIntensity, N.sunIntensity, t)
-    hemi.intensity = lerp(D.hemiIntensity, N.hemiIntensity, t)
-    scene.environmentIntensity = lerp(D.envIntensity, N.envIntensity, t)
-    renderer.toneMappingExposure = lerp(D.exposure, N.exposure, t)
-    stars.material.opacity = lerp(D.stars, N.stars, t)
-    // Sun and moon are different directions: slerp-ish via normalised lerp of the two.
-    sunDirection(D.sunElevation, D.sunAzimuth, tmpA)
-    sunDirection(N.sunElevation, N.sunAzimuth, tmpB)
-    dir.lerpVectors(tmpA, tmpB, t).normalize()
-    skyMaterial.uniforms.sunDir.value.copy(dir)
-    const lampLevel = lerp(D.lampIntensity, N.lampIntensity, t)
-    for (const lamp of lamps) {
-      lamp.light.intensity = lampLevel
-      lamp.bulb.emissiveIntensity = 0.3 + (lampLevel / N.lampIntensity) * 3
-    }
+    sun.intensity = lerp('sunIntensity')
+    hemi.intensity = lerp('hemiIntensity')
+    renderer.toneMappingExposure = lerp('exposure')
+    direction(D.sunElevation, D.sunAzimuth, a)
+    direction(N.sunElevation, N.sunAzimuth, b)
+    dir.lerpVectors(a, b, night).normalize()
+    u.sunDir.value.copy(dir)
   }
 
+  function setShadows(next) {
+    sun.castShadow = next.shadows
+    if (sun.shadow.mapSize.x !== next.shadowMap) {
+      sun.shadow.mapSize.set(next.shadowMap, next.shadowMap)
+      sun.shadow.map?.dispose()
+      sun.shadow.map = null
+    }
+  }
+  setShadows(preset)
   apply()
-  bakeEnvironment(0)
 
   return {
-    sun,
-    addLamp,
-    isNight: () => target === 1,
-    // A world's sky { day, night } (WORLDS): swapped at once, keeping day or night as it is.
-    setMoods(sky) {
-      if (sky.day === D && sky.night === N) return
-      D = sky.day
-      N = sky.night
+    setShadows,
+    get night() {
+      return night
+    },
+    setZone(id) {
+      const s = SKIES[id] ?? SKIES.meadow
+      D = s.day
+      N = s.night
       apply()
-      bakeEnvironment(night)
     },
-    toggleDayNight() {
-      target = target === 1 ? 0 : 1
+    setNight(on, now = false) {
+      target = on ? 1 : 0
+      if (now) night = target
     },
-    setShadows(next) {
-      sun.castShadow = next.shadows
-      if (sun.shadow.mapSize.x !== next.shadowMap) {
-        sun.shadow.mapSize.set(next.shadowMap, next.shadowMap)
-        sun.shadow.map?.dispose()
-        sun.shadow.map = null
-      }
-    },
-    // Called every frame with the player's position so the sun's shadow box and the sky follow them.
+    // Every frame with the player's position, so the shadow box and the sky follow them.
     update(dt, focus) {
       if (night !== target) {
-        const stepAmount = dt / TIME_OF_DAY.transition
-        night = target > night ? Math.min(target, night + stepAmount) : Math.max(target, night - stepAmount)
-        apply()
-        if (Math.abs(night - bakedAt) > 0.08 || night === target) bakeEnvironment(night)
+        const step = dt / SKIES.transition
+        night = target > night ? Math.min(target, night + step) : Math.max(target, night - step)
       }
+      if (applied !== night) apply()
+      mat.uniforms.drift.value += dt * 0.0009
       sky.position.set(focus.x, 0, focus.z)
-      stars.position.copy(sky.position)
-      sun.position.set(focus.x + dir.x * 90, focus.y + dir.y * 90, focus.z + dir.z * 90)
-      sun.target.position.set(focus.x, focus.y, focus.z)
+      // Snapped to whole shadow texels' worth of metres, so shadows do not shimmer while walking.
+      const fx = Math.round(focus.x * 2) / 2
+      const fz = Math.round(focus.z * 2) / 2
+      sun.position.set(fx + dir.x * 80, dir.y * 80, fz + dir.z * 80)
+      sun.target.position.set(fx, 0, fz)
       sun.target.updateMatrixWorld()
     },
   }

@@ -12,7 +12,7 @@
 // Bones keep identity rotations (the real rig's twisted limb frames only
 // matter for its skin weights), so a parent-space X swing is still the
 // forward/back flexion axis, as animator.js assumes.
-import { Bone, BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from 'three'
+import { Bone, BoxGeometry, CylinderGeometry, Group, Matrix4, Mesh, MeshStandardMaterial } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { CHARACTER_COLORS, MATERIAL_PBR, PLAYER_DIMS, RIG_HEIGHT } from '../config.js'
@@ -132,10 +132,13 @@ export function buildDefaultCharacter() {
 // so it never depends on the CDN. Same return shape as buildDefaultCharacter().
 // Falls back to the procedural character if the file fails to load.
 let basePromise = null
-export async function loadBaseCharacter() {
+// `url`: a custom Bloxity character with the same bones, instead of the stock body.
+const customs = new Map()
+export async function loadBaseCharacter(url = null) {
   try {
-    basePromise ||= new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}avatars/player.glb`)
-    const gltf = await basePromise
+    if (url && !customs.has(url)) customs.set(url, new GLTFLoader().loadAsync(url))
+    if (!url) basePromise ||= new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}avatars/player.glb`)
+    const gltf = await (url ? customs.get(url) : basePromise)
     const root = cloneSkeleton(gltf.scene)
     root.name = 'character'
     root.traverse((o) => {
@@ -146,12 +149,21 @@ export async function loadBaseCharacter() {
     })
     root.animations = gltf.animations || []
     root.nodes = {}
+    root.restInverse = {} // model space -> each bone's space at rest, for accessories
+    root.updateMatrixWorld(true)
+    const toRoot = root.matrixWorld.clone().invert()
     root.traverse((o) => {
-      if (o.name) root.nodes[o.name] = o
+      if (!o.name) return
+      root.nodes[o.name] = o
+      if (o.isBone) root.restInverse[o.name] = new Matrix4().multiplyMatrices(toRoot, o.matrixWorld).invert()
     })
     root.scale.setScalar(PLAYER_DIMS.height / RIG_HEIGHT)
     return root
   } catch (err) {
+    if (url) {
+      customs.delete(url)
+      return loadBaseCharacter()
+    }
     basePromise = null
     console.warn('[defaultCharacter] player.glb failed to load, using procedural character', err)
     return buildDefaultCharacter()

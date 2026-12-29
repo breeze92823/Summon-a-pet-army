@@ -1,6 +1,5 @@
-// The Bloxity (Legion) SDK facade. Every SDK call goes through here. Nothing
-// here may throw when the SDK is missing: a blocked sdk.bloxity.io leaves the
-// game fully playable on the default avatar and keyboard controls.
+// The Bloxity (Legion) SDK facade. Every SDK call goes through here. Nothing here may throw when
+// the SDK is missing: a blocked sdk.bloxity.io leaves the game fully playable on the default avatar.
 // Docs: https://docs.bloxity.io/#html5
 import { GAME_SLUG, GAME_TITLE, SETTINGS, DEV_MODE, coerceSetting } from './config.js'
 
@@ -8,26 +7,48 @@ export function sdk() {
   if (DEV_MODE) return null
   return (typeof window !== 'undefined' && window.Legion && window.Legion.SDK) || null
 }
+// Runs an SDK call; a missing SDK, a missing method or a throw gives `fallback`.
+function call(fn, fallback = null) {
+  const SDK = sdk()
+  if (!SDK) return fallback
+  try {
+    const out = fn(SDK)
+    return out === undefined ? fallback : out
+  } catch (err) {
+    console.warn('[bloxity]', err)
+    return fallback
+  }
+}
+
+// --- Environment: told by the platform, never guessed ----------------------------------------------
+// The ONLY place Bloxity URLs appear. Production is the fallback when nothing was told.
+const PROD = { env: 'prod', apiUrl: 'https://api.bloxity.io', playUrl: 'https://play.bloxity.io', portalUrl: 'https://bloxity.io', staticUrl: 'https://static.bloxity.io' }
+export function environment() {
+  const told = call((S) => S.environment?.()) ?? (typeof window !== 'undefined' ? window.BLOXITY_ENV : null)
+  return told && told.apiUrl ? told : PROD
+}
 
 // --- State --------------------------------------------------------------
 export const settings = {}
 for (const key of Object.keys(SETTINGS)) settings[key] = coerceSetting(key, SETTINGS[key].def)
 
-// `user` is only written from onUserChanged (re-reading getUser()). `ready`
-// flips once auth has settled so the signed-in avatar load isn't pre-empted.
+// `user` is only written from onUserChanged. `ready` flips once auth has settled.
 export const authState = { ready: false, user: null, guest: null }
-
 let latestEquipped = null
 let latestProportions = null
-const avatarListeners = new Set()
-const proportionListeners = new Set()
-const authListeners = new Set()
-const settingListeners = new Set()
-const respawnListeners = new Set()
 const unsubscribers = []
 
-function emit(listeners, ...args) {
-  for (const fn of listeners) {
+// One small event bus for everything the platform tells the game:
+// auth, avatar, proportions, setting (key, value), respawn, emote (id | null), chat (message),
+// break (true | false).
+const bus = new Map()
+export function on(event, fn) {
+  if (!bus.has(event)) bus.set(event, new Set())
+  bus.get(event).add(fn)
+  return () => bus.get(event).delete(fn)
+}
+function emit(event, ...args) {
+  for (const fn of bus.get(event) ?? []) {
     try {
       fn(...args)
     } catch (err) {
@@ -36,185 +57,124 @@ function emit(listeners, ...args) {
   }
 }
 
-// Fires on any customizer change (may fire twice: optimistic, then confirmed;
-// keep handlers idempotent). Each returns an unsubscribe.
-export function onAvatarChanged(fn) {
-  avatarListeners.add(fn)
-  return () => avatarListeners.delete(fn)
-}
-export function onProportionsChanged(fn) {
-  proportionListeners.add(fn)
-  return () => proportionListeners.delete(fn)
-}
-export function subscribeAuth(fn) {
-  authListeners.add(fn)
-  fn(authState)
-  return () => authListeners.delete(fn)
-}
-// fn(key, value) on every change of a SETTINGS key (already coerced).
-export function onSetting(fn) {
-  settingListeners.add(fn)
-  return () => settingListeners.delete(fn)
-}
-// The portal's own pause-menu "Respawn" button.
-export function onRespawnRequest(fn) {
-  respawnListeners.add(fn)
-  return () => respawnListeners.delete(fn)
-}
-
 // --- Auth ---------------------------------------------------------------
-// The SDK fires onUserChanged immediately with a null user, then again once the
-// portal handshake answers; a null user only settles auth after a grace period.
+// The SDK fires onUserChanged immediately with a null user, then again once the portal handshake
+// answers; a null user only settles auth after a grace period.
 const GUEST_SETTLE_MS = 2500
 let settleTimer = null
+let lastUserId
 
-function settleAuth() {
+function onUser() {
+  const user = call((S) => S.auth.getUser())
+  const id = user?._id ?? null
+  if (id !== lastUserId) {
+    latestEquipped = null // a different account's equip event must not linger
+    latestProportions = null
+  }
+  lastUserId = id
+  if (user || authState.ready) {
+    clearTimeout(settleTimer)
+    settleTimer = null
+    authState.ready = true
+  } else settleTimer ??= setTimeout(settle, GUEST_SETTLE_MS)
+  authState.user = user
+  authState.guest = user ? null : call((S) => S.auth.getGuest?.())
+  emit('auth', authState)
+}
+function settle() {
   settleTimer = null
   if (authState.ready) return
   authState.ready = true
-  emit(authListeners, authState)
+  emit('auth', authState)
 }
-
-function onUser() {
-  const SDK = sdk()
-  const user = SDK ? SDK.auth.getUser() : null
-  latestEquipped = null // a different account's equip event must not linger
-  latestProportions = null
-
-  if (user || authState.ready) {
-    if (settleTimer) clearTimeout(settleTimer)
-    settleTimer = null
-    authState.ready = true
-  } else if (!settleTimer) {
-    settleTimer = setTimeout(settleAuth, GUEST_SETTLE_MS)
-  }
-  authState.user = user
-  try {
-    authState.guest = user || typeof SDK.auth.getGuest !== 'function' ? null : SDK.auth.getGuest()
-  } catch {
-    authState.guest = null
-  }
-  emit(authListeners, authState)
-}
-
-// Name for the HUD badge.
+export const authSettled = () => new Promise((resolve) => {
+  if (authState.ready) return resolve()
+  const off = on('auth', (s) => {
+    if (!s.ready) return
+    off()
+    resolve()
+  })
+})
+export const getToken = () => call((S) => S.auth.getToken())
 export function displayName() {
-  const u = authState.user
-  if (u) return u.displayName || u.username || u.name || 'Player'
-  const g = authState.guest
-  if (g) return g.displayName || g.username || g.name || 'Guest'
-  return sdk() ? 'Guest' : 'Offline'
-}
-
-// The player's Bloxity profile picture (user, else the guest's derived one) as an absolute
-// http(s) URL, '' when there is none. Relative paths resolve against the CDN (staticUrl).
-export function getPfp() {
-  const raw = authState.user?.pfp || authState.guest?.pfp
-  if (typeof raw !== 'string' || !raw) return ''
-  try {
-    let base = 'https://static.bloxity.io'
-    try {
-      base = sdk()?.environment?.()?.staticUrl || base
-    } catch {
-      // Older SDK builds have no environment().
-    }
-    const url = new URL(raw, base)
-    return /^https?:$/.test(url.protocol) ? url.href : ''
-  } catch {
-    return ''
-  }
+  const u = authState.user ?? authState.guest
+  return u?.displayName || u?.username || u?.name || 'Guest'
 }
 
 // --- Init ---------------------------------------------------------------
 let initialised = false
-
 export function init() {
   if (initialised) return
   initialised = true
-
   const SDK = sdk()
   if (!SDK) {
-    if (DEV_MODE) console.info('[bloxity] VITE_DEV_MODE=true: skipping SDK/CDN, running on the default avatar')
-    else console.info('[bloxity] SDK not loaded: running offline on the default avatar')
-    authState.ready = true
-    emit(authListeners, authState)
+    console.info(DEV_MODE ? '[bloxity] VITE_DEV_MODE=true: skipping the SDK' : '[bloxity] SDK not loaded: playing without it')
+    settle()
     return
   }
-
   try {
-    const onLocalhost = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)
-    SDK.init(onLocalhost ? { gameSlug: GAME_SLUG, portalUrl: 'https://bloxity.io' } : { gameSlug: GAME_SLUG })
-    SDK.game.loadingStep(`Loading ${GAME_TITLE}`)
-
-    for (const key of Object.keys(SETTINGS)) {
-      const off = SDK.settings.listen(key, (raw) => {
-        const next = coerceSetting(key, raw)
-        if (settings[key] === next) return
-        settings[key] = next
-        emit(settingListeners, key, next)
-      })
-      if (typeof off === 'function') unsubscribers.push(off)
-    }
-    SDK.settings.triggerAll?.()
-
-    unsubscribers.push(SDK.auth.onUserChanged(onUser))
-
-    if (typeof SDK.avatar?.onAvatarChanged === 'function') {
-      unsubscribers.push(
-        SDK.avatar.onAvatarChanged((equipped) => {
-          // The event payload wins over getEquipped(), which can lag the event.
-          if (equipped && typeof equipped === 'object') latestEquipped = equipped
-          emit(avatarListeners)
-        }),
-      )
-    }
-    if (typeof SDK.avatar?.onProportionsChanged === 'function') {
-      unsubscribers.push(
-        SDK.avatar.onProportionsChanged((proportions) => {
-          if (proportions && typeof proportions === 'object') latestProportions = proportions
-          emit(proportionListeners)
-        }),
-      )
-    }
-
-    unsubscribers.push(
-      SDK.player.onEvent((event) => {
-        if (event === 'respawn_request') emit(respawnListeners)
-      }),
-    )
-
-    SDK.game.loadingStep('Building the island')
+    SDK.init({ gameSlug: GAME_SLUG })
   } catch (err) {
     console.warn('[bloxity] init failed; running without the SDK', err)
-    authState.ready = true
-    emit(authListeners, authState)
+    settle()
+    return
   }
+  loadingStep(`Loading ${GAME_TITLE}`)
+  // What this game supports. Registered right after init, so the controls are there from the start.
+  call((S) => S.game.registerFeature?.('emotes'))
+  call((S) => S.game.registerFeature?.('walks'))
+  // The server submits the scores; declaring the boards here shows the trophy button.
+  call((S) => S.leaderboard?.define?.([
+    { id: 'income', label: 'Highest Income', order: 'desc', mode: 'best', format: 'compact', reset: 'weekly' },
+    { id: 'power', label: 'Total Power', order: 'desc', mode: 'best', format: 'compact', reset: 'weekly' },
+    { id: 'discovered', label: 'Creatures Discovered', order: 'desc', mode: 'best', format: 'number', reset: 'none' },
+  ]))
+  call((S) => S.ads?.declareScreens?.({ panel: {}, gameplay: {} }))
+  const keep = (off) => typeof off === 'function' && unsubscribers.push(off)
+  for (const key of Object.keys(SETTINGS)) {
+    keep(call((S) => S.settings.listen(key, (raw) => {
+      const next = coerceSetting(key, raw)
+      if (settings[key] === next) return
+      settings[key] = next
+      emit('setting', key, next)
+    })))
+  }
+  keep(call((S) => S.auth.onUserChanged(onUser)))
+  keep(call((S) => S.avatar.onAvatarChanged((equipped) => {
+    // The event payload wins over getEquipped(), which can lag the event.
+    if (equipped && typeof equipped === 'object') latestEquipped = equipped
+    emit('avatar')
+  })))
+  keep(call((S) => S.avatar.onProportionsChanged((p) => {
+    if (p && typeof p === 'object') latestProportions = p
+    emit('proportions')
+  })))
+  keep(call((S) => S.player.onEvent((event, data) => {
+    if (event === 'respawn_request') emit('respawn')
+    else if (event === 'play_emote') emit('emote', String(data))
+    else if (event === 'stop_emote') emit('emote', null)
+  })))
+  keep(call((S) => S.chat?.onMessage?.((m) => emit('chat', m))))
+  keep(call((S) => S.ads?.onBreakStart?.(() => emit('break', true))))
+  keep(call((S) => S.ads?.onBreakEnd?.(() => emit('break', false))))
+  setTimeout(settle, GUEST_SETTLE_MS * 2) // whatever happens, boot goes on
+}
+// Re-sends every setting once the audio and graphics exist.
+export function applySettings() {
+  for (const key of Object.keys(settings)) emit('setting', key, settings[key])
+  call((S) => S.settings.triggerAll?.())
 }
 
-export function loadingStep(text) {
-  try {
-    sdk()?.game.loadingStep(text)
-  } catch {
-    // Non-fatal.
-  }
-}
-
-let announcedFirstFrame = false
-
-// Call once the scene has rendered: tells the portal loading is done.
+export const loadingStep = (text) => call((S) => S.game.loadingStep(text))
+let announced = false
+// Call once the first playable frame is drawn: the portal takes its loading screen down.
 export function notifyFirstFrame() {
-  if (announcedFirstFrame) return
-  announcedFirstFrame = true
-  const SDK = sdk()
-  if (!SDK) return
-  try {
-    SDK.game.loadingEnd()
-    SDK.game.gameplayStart()
-  } catch {
-    // Non-fatal.
-  }
+  if (announced) return
+  announced = true
+  call((S) => S.game.loadingEnd())
+  call((S) => S.game.gameplayStart())
+  screenAds(null)
 }
-
 export function teardown() {
   for (const off of unsubscribers.splice(0)) {
     try {
@@ -223,76 +183,87 @@ export function teardown() {
       // Tearing down anyway.
     }
   }
-  try {
-    sdk()?.game.gameplayEnd()
-  } catch {
-    // Non-fatal.
-  }
+  call((S) => S.game.gameplayEnd())
 }
 
-// --- Avatar accessors (null when the SDK is unavailable or the call throws) ---
-export function getEquippedAvatar() {
-  if (latestEquipped) return latestEquipped
-  try {
-    return sdk()?.avatar.getEquipped() ?? null
-  } catch {
-    return null
-  }
-}
-
-// { height, shoulderWidth, armLength, legOffsetX, torsoScaleX, neckHeight,
-// headScale }, normalised around 1.0; loader.js applyProportions() consumes it.
+// --- Avatar ---------------------------------------------------------------------
+export const getEquippedAvatar = () => latestEquipped ?? authState.guest?.avatar ?? call((S) => S.avatar.getEquipped())
 export function getProportions() {
-  try {
-    const current = sdk()?.avatar.getProportions()
-    return latestProportions ? { ...current, ...latestProportions } : current ?? null
-  } catch {
-    return latestProportions
-  }
+  const now = call((S) => S.avatar.getProportions())
+  return latestProportions ? { ...now, ...latestProportions } : now
 }
-
-// Skin texture URL with the worn face, shirt and pants already drawn on.
-export function getSkinTextureUrl() {
+export const getSkinTextureUrl = () => call((S) => S.avatar.getSkinTextureUrl?.()) || null
+export const skinTextureUrlFor = (equipped) => call((S) => S.avatar.getSkinTextureUrlFor?.(equipped)) || null
+// Every bone-attached accessory slot, including ones Bloxity adds later.
+export const accessorySlots = () => call((S) => S.avatar.getAccessorySlots?.(), []) ?? []
+export const accessoryUrls = (field, id) => call((S) => S.avatar.getAccessoryUrls?.(field, id))
+export const outfitKey = () => call((S) => S.avatar.getOutfitKey?.()) || ''
+export const customCharacterFor = async (equipped) => {
+  if (!equipped?.characterId || equipped.characterId === '-1') return null
   try {
-    const url = sdk()?.avatar?.getSkinTextureUrl?.()
-    return typeof url === 'string' && url ? url : null
+    return (await sdk()?.avatar.getCharacterFor?.(equipped)) ?? null
   } catch {
     return null
   }
 }
-
-export const canCustomize = () => typeof sdk()?.avatar?.toggleCustomizer === 'function'
-
-// Opens / closes the portal's avatar editor; edits come back through onAvatarChanged.
-export function toggleCustomizer() {
+// The platform character kit: dresses a player.glb rig from one outfit key, or null when it is off.
+export async function dress(options) {
   try {
-    sdk()?.avatar.toggleCustomizer()
+    return (await sdk()?.character?.dress?.(options)) ?? null
   } catch {
-    // Ignore.
+    return null
   }
 }
+export async function walkClip(walkId) {
+  if (!walkId || walkId === '-1') return null
+  try {
+    return (await sdk()?.avatar.getWalkById?.(walkId))?.clip ?? null
+  } catch {
+    return null
+  }
+}
+let emotes = null
+export async function emoteClip(id) {
+  if (!id) return null
+  try {
+    emotes ??= fetch(`${environment().apiUrl}/v1/avatar/emotes`).then((r) => r.json()).then((d) => new Map((d.emotes ?? []).map((e) => [String(e.id), e])))
+    return (await emotes).get(String(id))?.clip ?? null
+  } catch {
+    emotes = null
+    return null
+  }
+}
+
+// --- Chat bubbles ------------------------------------------------------------------
+export const bubbleText = (m) => call((S) => S.chat.bubbleText(m)) ?? String(m.text ?? '').slice(0, 60)
+export const bubbleSeconds = () => call((S) => S.chat.bubbleSeconds) ?? 4
+
+// --- Ads, death screen, videos ---------------------------------------------------------
+export const adsAvailable = () => !!call((S) => S.ads?.isAvailable?.(), false)
+// 'panel' while a full-screen window is open, otherwise plain gameplay (banners there stay off).
+export function screenAds(name) {
+  if (!announced) return
+  call((S) => S.ads?.screen?.(name ?? 'gameplay', name ? { skip: ['top-right'] } : undefined))
+}
+// Outside Bloxity the countdown is over at once, so the same code works everywhere.
+const freeDeath = { respawn: () => true, onCountdown: (fn) => (fn(0), () => {}) }
+export const deathShow = () => call((S) => S.deathScreen?.show?.()) ?? freeDeath
+export const deathHide = () => call((S) => S.deathScreen?.hide?.())
+const noVideo = { status: 'disabled' }
+export const watchRevive = async () => (await call((S) => S.videoRewards?.watchRevive?.())) ?? noVideo
+export const watchItem = async (id) => (await call((S) => S.videoRewards?.watchItem?.(id))) ?? noVideo
+export const videoConfig = async () => (await call((S) => S.videoRewards?.getConfig?.())) ?? null
 
 // --- Game server ------------------------------------------------------
-// Bloxity hosting has no fixed socket URL: the matchmaker picks a pod with room (or wakes one) and
-// the SDK returns its endpoint (the dev channel reaches the dev backend, prod the prod one). Each
-// endpoint is pinned to one pod, so net.js builds a new Client per resolve.
-export function canResolveServer() {
-  try {
-    return typeof sdk()?.net?.resolveEndpoint === 'function'
-  } catch {
-    return false
-  }
+// The matchmaker picks a pod with room (or wakes one) and the SDK returns its endpoint. Every
+// endpoint is pinned to one pod, so net/remote.js builds a new Client per resolve.
+export const canResolveServer = () => typeof call((S) => S.net?.resolveEndpoint) === 'function'
+export async function resolveServerEndpoint() {
+  const { endpoint, roomId, cold } = await sdk().net.resolveEndpoint(GAME_SLUG, authState.user ? { userId: authState.user._id } : undefined)
+  return { endpoint, relayRoomId: roomId, cold }
 }
-// { endpoint, relayRoomId }: relayRoomId is the matchmaker relay pinning the pod (the endpoint is
-// {playUrl}/v1/ws/<relayRoomId>). Rejects (net.js retries with backoff) when the matchmaker can't answer.
-export async function resolveServerEndpoint(userId) {
-  const { endpoint, roomId, cold } = await sdk().net.resolveEndpoint(GAME_SLUG, userId ? { userId } : undefined)
-  if (cold) console.info('[net] waking up a server...')
-  return { endpoint, relayRoomId: roomId }
-}
-
-// The ?roomId= the page was opened with: the game page's Open Rooms Join button (a bare Colyseus
-// room id) or a friend invite (what updateRoom() reported: "<relayRoomId>~<colyseusRoomId>").
+// The ?roomId= the page was opened with: an Open Rooms Join button (a bare Colyseus room id) or a
+// friend invite (what updateRoom() reported: "<relayRoomId>~<colyseusRoomId>").
 export function launchRoomId() {
   try {
     return new URLSearchParams(location.search).get('roomId') || ''
@@ -300,84 +271,47 @@ export function launchRoomId() {
     return ''
   }
 }
-
-// Where a launch room lives: { endpoint, roomId, relayRoomId }, or null when it is gone, full or
-// can't be found. A bare id needs the matchmaker's cross-pod directory (a plain joinById through
-// any relay would usually land on another pod); a relay~room id is joined through its relay.
+// Where a launch room lives: { endpoint, roomId, relayRoomId }, or null when it is gone or full.
 export async function locateRoom(id) {
-  const playUrl = (() => {
-    try {
-      return sdk()?.environment?.()?.playUrl
-    } catch {
-      return '' // Older SDK builds have no environment().
-    }
-  })()
-  if (!playUrl || !id) return null
-  const base = playUrl.replace(/\/$/, '')
+  if (!id || !sdk()) return null
+  const base = environment().playUrl.replace(/\/$/, '')
   const [relay, roomId] = id.includes('~') ? id.split('~', 2) : ['', id]
   if (relay) return { endpoint: `${base.replace(/^http/i, 'ws')}/v1/ws/${encodeURIComponent(relay)}`, roomId, relayRoomId: relay }
   const res = await fetch(`${base}/v1/dir/${encodeURIComponent(GAME_SLUG)}/list`)
   const rooms = res.ok ? (await res.json())?.rooms ?? [] : []
-  const r = rooms.find((r) => r.colyseusRoomId === roomId && !r.locked && r.players < r.maxPlayers)
+  const r = rooms.find((x) => x.colyseusRoomId === roomId && !x.locked && x.players < x.maxPlayers)
   return r ? { endpoint: r.joinUrl, roomId: r.colyseusRoomId, relayRoomId: r.relayRoomId } : null
 }
-
-// Reports the room this player is in ('' = not in a joinable room), so the portal's friend invites
-// land in it.
-export function updateRoom(roomId) {
-  try {
-    sdk()?.game?.updateRoom?.(roomId)
-  } catch {
-    // Ignore.
-  }
-}
+// The room this player is in ('' = none), so friend invites land in it.
+export const updateRoom = (roomId) => call((S) => S.game.updateRoom?.(roomId))
+export const playerJoined = (name) => call((S) => S.game.playerJoined?.(name))
+export const playerInRoom = (name) => call((S) => S.game.playerInRoom?.(name))
 
 // --- Portal -----------------------------------------------------------
-export function showMenu() {
-  try {
-    sdk()?.portal.showMenu(true)
-  } catch {
-    // Ignore.
-  }
+export const showMenu = () => call((S) => S.portal.showMenu(false)) // no pointer lock to restore
+let wasFull = false
+export function requestFullscreen(on) {
+  if (on === wasFull) return
+  wasFull = on
+  call((S) => (on ? S.portal.requestFullscreen() : S.portal.exitFullscreen()))
 }
 
-// Where Boxity draws its own controls over the game: the toolbar in the top-left corner and
-// the chat feed under it, as [{ id, left, top, width, height }] in CSS px. fn runs now and on
-// every change (resize, toolbar change). Without the SDK (dev mode, blocked CDN) it gets the
-// default footprint the SDK itself assumes until the portal reports, so the HUD is laid out
-// the same everywhere. Returns an unsubscribe.
+// Where Bloxity draws its own controls over the game, as [{ id, left, top, width, height }] in CSS
+// px. fn runs now and on every change. Without the SDK it gets the same estimate the SDK starts with.
 export function onReservedAreas(fn) {
-  try {
-    const off = sdk()?.ui?.onReservedAreasChange?.((areas) => fn(Array.isArray(areas) ? areas : []))
-    if (typeof off === 'function') return off
-  } catch {
-    // Fall back to the estimate below.
-  }
-  const update = () => fn(estimatedReservedAreas(window.innerWidth, window.innerHeight))
+  const off = call((S) => S.ui?.onReservedAreasChange?.((areas) => fn(Array.isArray(areas) ? areas : [])))
+  if (typeof off === 'function') return off
+  const update = () => fn(estimatedAreas(window.innerWidth, window.innerHeight))
   window.addEventListener('resize', update)
   update()
   return () => window.removeEventListener('resize', update)
 }
-
-// The SDK's estimate (legion-sdk ui.estimatedAreas): an 8 px margin round one row of buttons,
-// the whole width on narrow phones, and the chat feed under it.
-function estimatedReservedAreas(w, h) {
+function estimatedAreas(w, h) {
   const compact = w < 640 || h <= 500
-  const toolbarHeight = 16 + (w < 640 ? 32 : w < 768 ? 40 : 44)
-  const chatWidth = compact ? Math.min(w * 0.7, 260) : Math.min(w * 0.8, 360)
+  const toolbar = 16 + (w < 640 ? 32 : w < 768 ? 40 : 44)
+  const chat = compact ? Math.min(w * 0.7, 260) : Math.min(w * 0.8, 360)
   return [
-    { id: 'toolbar', left: 0, top: 0, width: Math.min(w, w < 480 ? w : 330), height: toolbarHeight },
-    { id: 'chat', left: 0, top: toolbarHeight, width: Math.round(chatWidth + 8), height: compact ? 140 : 180 },
+    { id: 'toolbar', left: 0, top: 0, width: Math.min(w, w < 480 ? w : 330), height: toolbar },
+    { id: 'chat', left: 0, top: toolbar, width: Math.round(chat + 8), height: compact ? 140 : 180 },
   ]
-}
-
-export function requestFullscreen(on) {
-  try {
-    const SDK = sdk()
-    if (!SDK) return
-    if (on) SDK.portal.requestFullscreen()
-    else SDK.portal.exitFullscreen()
-  } catch {
-    // Ignore.
-  }
 }
