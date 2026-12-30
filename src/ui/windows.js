@@ -440,7 +440,7 @@ export function openSign(kind) {
 export function openTips() {
   const rows = [
     ['fist', 'Punch', 'Hold to keep punching. Every third hit is stronger.'],
-    ['drum', 'Drum', `It needs ${DRUM.cooldown} seconds between beats. Hold to keep beating it, or tap right when the ring is full for a small bonus. A drum warms up again while you fight.`],
+    ['drum', 'Drum', `It needs ${DRUM.cooldown} second${DRUM.cooldown === 1 ? '' : 's'} between beats. Hold to keep beating it, or tap right when the ring is full for a small bonus. A drum warms up again while you fight.`],
     ['heart', 'Pet health', `Pets fight while you punch and come back when you stop. Up to Epic they can be lost: when one falls, stand beside it within ${PET.rescue} seconds. Rarer and golden pets only faint and need a rest.`],
     ['star', 'Levels', 'Pets gain levels by working and by fighting beside you.'],
     ['tent', 'Away', 'Your camp works on while you are gone, and you come back rested: +50% Coins and drum Power for a while.'],

@@ -112,7 +112,7 @@ Everyone has at least 3 attacks, one of its own, and one more below half health.
 - A drum can teach only so much Power (`teaches`), and a boss asks for what the last drum of its world
   teaches. That keeps boosts and luck from skipping hours, and makes Coins, Power, pets and
   upgrades all matter.
-- The drum takes one beat every 2 s, and a beat pays for that time, so clicking fast earns nothing extra.
+- The drum takes one beat every second, and a beat pays for that time, so clicking fast earns nothing extra.
 - Pets have health. The typical player sees one fall about once an hour and saves four of five; boss health
   allows for pets that drop out of the fight (`FIGHT` in `tools/calibrate.mjs`).
 - The drum cools down while it is beaten and warms up while the player fights (`DRUM.spirit`).
