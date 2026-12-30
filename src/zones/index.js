@@ -3,12 +3,18 @@
 import { createLabels } from '../gfx/fx.js'
 import { disposeGroup } from '../gfx/builder.js'
 import { colliderSet, solidBox } from '../physics.js'
-import { buildMeadow } from './meadow.js'
+import { loadCreatures } from '../creatures/models.js'
+import { build as buildMeadow } from './meadow.js'
+import { zoneById } from '../shared/balance.js'
+import { WILD } from '../shared/layout.js'
 
-const LOADERS = {
-  meadow: async () => buildMeadow,
-  canyon: async () => (await import('./canyon.js')).buildCanyon,
-  hub: async () => (await import('./hub.js')).buildHub,
+// One file per place, each exporting `build(detail, ctx)`; the Meadow comes with the first download.
+const FILES = import.meta.glob(['./meadow.js', './hub.js', './canyon.js', './peaks.js', './hollow.js', './ocean.js', './volcano.js', './jungle.js', './isles.js', './sanctum.js', './godfall.js'], { import: 'build' })
+const loadFile = (id) => (id === 'meadow' ? Promise.resolve(buildMeadow) : FILES[`./${id}.js`]())
+// Fetches a world before it is needed, so its door opens without a wait.
+export function preloadZone(id) {
+  loadFile(id).catch(() => {})
+  if (id !== 'hub') loadCreatures(id).catch(() => {})
 }
 
 export let zone = null // { id, group, labels, pads, ... } of the zone on screen
@@ -29,7 +35,7 @@ export function createZones(scene, getPreset) {
   return {
     // Swaps to a zone. ctx is handed to its builder (the hub draws every player's plot).
     async load(id, ctx) {
-      const build = await LOADERS[id]()
+      const [build] = await Promise.all([loadFile(id), id === 'hub' ? null : loadCreatures(id)])
       unload()
       // Colliders are collected while the builder runs; builders await frames in between, so the
       // set stays open until they are done.
@@ -39,6 +45,12 @@ export function createZones(scene, getPreset) {
       const built = await finished
       removeColliders = set.remove
       zone = { id, lamps: [], pads: [], ...built }
+      // The arch back to the world before works like a pad.
+      if (built.prev) {
+        const at = WILD[id].back
+        zone.pads.push({ to: built.prev, by: 'back', x: at.x, z: at.z - 1.6, r: at.r })
+        zone.labels.push({ text: zoneById(built.prev).name.toUpperCase(), sub: 'BACK TO', color: '#ffffff', x: at.x, y: 8.4, z: at.z, size: 1.6 })
+      }
       zone.labelSet = createLabels(zone.group, 48)
       zone.labelIds = (built.labels ?? []).map((l) => zone.labelSet.add(l))
       scene.add(zone.group)

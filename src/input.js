@@ -1,6 +1,7 @@
-// Keyboard and mouse. WASD / arrows move, dragging turns the camera, the wheel zooms, a click or F
-// punches (held = keeps punching). There is no pointer lock: the HUD needs the cursor. Touch
-// controls (touch.js) feed the same inputState.
+// Keyboard and mouse. WASD / arrows move, the wheel zooms, a click or F punches (held = keeps
+// punching). A click on the world captures the mouse, which then turns the camera; Esc frees it.
+// Where capture is refused, dragging turns the camera. Anything clickable that appears frees the
+// cursor (holdCursor). Touch controls (touch.js) feed the same inputState.
 export const inputState = {
   move: { x: 0, z: 0 }, // x = strafe (+ right), z = forward (+ forward)
   look: { dx: 0, dy: 0 }, // raw pixels since the camera last read them
@@ -17,6 +18,38 @@ const keyActions = new Map() // code -> fn
 const touch = { x: 0, z: 0 }
 let dragging = false
 let canvas = null
+const holders = new Set() // what needs the cursor right now
+let regain = false // the capture was taken for one of them, so give it back afterwards
+let unlockedAt = -Infinity
+
+const isLocked = () => !!canvas && document.pointerLockElement === canvas
+// The browser may refuse (embed without pointer lock, just after Esc); dragging still works then.
+function lock() {
+  if (!canvas?.requestPointerLock || isLocked()) return
+  try {
+    canvas.requestPointerLock()?.catch?.(() => {})
+  } catch {
+    // Same: drag to look.
+  }
+}
+function unlockForUi() {
+  if (!isLocked()) return
+  regain = true
+  document.exitPointerLock()
+}
+export function holdCursor(who, on) {
+  if (on) {
+    holders.add(who)
+    unlockForUi()
+  } else if (holders.delete(who)) {
+    // Deferred: one window replacing another closes and reopens in the same tick.
+    setTimeout(() => {
+      if (holders.size || !regain) return
+      regain = false
+      lock()
+    })
+  }
+}
 
 // Registers a one-shot key (fires on keydown, never on auto-repeat). Never P: that is Bloxity's.
 export function onKey(code, fn) {
@@ -53,6 +86,7 @@ export function setTouchMove(x, z) {
 function releaseAll() {
   held.clear()
   dragging = false
+  regain = false
   inputState.jump = false
   unpress()
   recomputeMove()
@@ -65,7 +99,10 @@ export function install(showMenu, canvasEl) {
     if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault()
     if (e.repeat || e.ctrlKey || e.metaKey) return
     if (e.code === 'Escape') {
-      showMenu()
+      regain = false
+      // While the mouse is captured, Esc only frees it (the browser does that itself). The Bloxity
+      // menu opens on an Esc pressed with the cursor already free.
+      if (!isLocked() && performance.now() - unlockedAt > 200) showMenu()
       return
     }
     held.add(e.code)
@@ -82,10 +119,13 @@ export function install(showMenu, canvasEl) {
   canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'mouse') return
     dragging = true
-    try {
-      canvas.setPointerCapture(e.pointerId)
-    } catch {
-      // The drag still works while the cursor stays on the page.
+    if (!isLocked()) {
+      try {
+        canvas.setPointerCapture(e.pointerId)
+      } catch {
+        // The drag still works while the cursor stays on the page.
+      }
+      if (e.button === 0) lock()
     }
     if (e.button === 0) press()
   })
@@ -95,9 +135,18 @@ export function install(showMenu, canvasEl) {
     if (!e.buttons) dragging = false
   })
   window.addEventListener('pointermove', (e) => {
-    if (!dragging || e.pointerType !== 'mouse') return
+    if (e.pointerType !== 'mouse' || !(dragging || isLocked())) return
     inputState.look.dx += e.movementX || 0
     inputState.look.dy += e.movementY || 0
+  })
+  document.addEventListener('pointerlockchange', () => {
+    if (isLocked()) {
+      if (holders.has('window')) unlockForUi() // a window opened while the capture was landing
+      return
+    }
+    unlockedAt = performance.now()
+    dragging = false
+    unpress()
   })
   canvas.addEventListener(
     'wheel',

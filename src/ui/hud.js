@@ -1,15 +1,15 @@
 // Everything that is always on screen: banner buttons, currency, tutorial and boss bar, health,
 // day clock, prompts and messages.
-import { RARITIES, SHOP, SIZES, SPECIES, TUTORIAL } from '../shared/balance.js'
-import { boosted, dayPhase, fmt, newCount } from '../shared/rules.js'
+import { BOSS_RULES, RARITIES, SHOP, SPECIES, TUTORIAL, zoneById } from '../shared/balance.js'
+import { boosted, dayPhase, fmt, fullName, newCount } from '../shared/rules.js'
 import { audio } from '../audio.js'
-import { onKey } from '../input.js'
+import { holdCursor, onKey } from '../input.js'
 import { G, emit, me, on } from '../game/ctx.js'
 import { button, clock, esc, h, replay, setText } from './dom.js'
 import { ICONS } from './icons.js'
 import { layout } from './layout.js'
-import { portrait } from './portraits.js'
-import { closeWindow, openArmy, openIndex, openShop, windowOpen } from './windows.js'
+import { pic } from './portraits.js'
+import { closeWindow, openArmy, openIndex, openQuests, openShop, windowOpen } from './windows.js'
 
 export let ui = null
 const el = {}
@@ -49,14 +49,26 @@ export function installHud(actions) {
   el.right = h('div', 'col right')
   el.top = h('div', 'topbar')
   el.tut = h('div', 'tut hide', '<em class="out">TUTORIAL</em><span class="ico"></span><b></b><i class="hide"><u></u></i>')
-  el.boss = h('div', 'boss hide', '<b class="out"></b><i><u></u></i><small class="out"></small>')
+  el.boss = h('div', 'boss hide', `<b class="out"></b><div class="row"><span class="skull">${ICONS.skull}</span><i><s></s><u></u><em></em><strong class="out"></strong></i></div><small class="out"></small><span class="share out"></span>`)
+  el.goal = button('goal hide', `<span class="ico"></span><span class="t"><b></b><i><u></u></i></span><small></small><span class="gift hide">${ICONS.gift}</span>`, () => {
+    if (layout.compact && el.goal.classList.contains('tiny')) {
+      el.goal.classList.remove('tiny')
+      return audio.ui('click')
+    }
+    toggle('quests', openQuests)
+  }, 'Next goal')
+  el.fold = button('fold hide', '−', () => {
+    el.goal.classList.add('tiny')
+    audio.ui('click')
+  }, 'Hide the goal')
   el.hp = h('div', 'hp full', '<u></u>')
   el.clock = h('div', 'clock', '<div class="dial"><i></i></div><small class="out"></small><b class="out"></b>')
   el.dial = el.clock.querySelector('.dial i')
   el.prompt = h('div', 'prompt')
   el.toasts = h('div', 'toasts')
+  el.done = h('div', 'dones')
   el.travel = h('div', 'travel', '<b class="out"></b>')
-  ui.append(el.hurt, el.left, el.right, el.top, el.prompt, el.toasts, el.travel)
+  ui.append(el.hurt, el.left, el.right, el.top, el.prompt, el.toasts, el.done, el.travel)
   arrange()
   window.addEventListener('resize', arrange)
 
@@ -77,6 +89,7 @@ export function installHud(actions) {
   onKey('KeyB', () => toggle('army', openArmy))
   onKey('KeyI', () => el.index.isConnected && !el.index.classList.contains('hide') && toggle('index', openIndex))
   onKey('KeyH', actions.home)
+  onKey('KeyQ', () => !el.goal.classList.contains('hide') && toggle('quests', openQuests))
 }
 let coinsWas = 0
 let powerWas = 0
@@ -91,11 +104,12 @@ export function arrange() {
   if (c) {
     el.right.append(el.army, el.home, el.index, el.shop)
     el.money.append(el.clock)
-    el.top.append(el.tut, el.boss, el.money, el.hp, el.boosts)
+    el.top.append(el.tut, el.boss, el.money, el.goal, el.hp, el.boosts)
+    el.goal.append(el.fold)
   } else {
     el.right.append(el.army, el.home)
     el.left.append(el.shop, el.index, el.money, el.boosts)
-    el.top.append(el.tut, el.boss)
+    el.top.append(el.tut, el.boss, el.goal)
     ui.append(el.hp, el.clock)
   }
 }
@@ -130,14 +144,49 @@ export function setTutorial(text, icon, color, progress = null) {
 }
 export const tutorialStep = (n) => TUTORIAL.steps[n]
 
-export function setBossBar(boss) {
-  const on = !!boss && boss.state === 'fight'
+// The boss bar shows near the arena, before the fight too. It keeps the DOM work to real changes.
+let bossKey = ''
+export function setBossBar(boss, door) {
+  const on = !!boss && boss.state !== 'gone'
   el.boss.classList.toggle('hide', !on)
-  if (!on) return
-  const [name, bar, small] = el.boss.children
-  setText(name, boss.def.name)
-  bar.firstChild.style.transform = `scaleX(${Math.max(0, boss.hp / boss.max)})`
-  setText(small, `${fmt(Math.ceil(boss.hp))} / ${fmt(boss.max)}`)
+  document.body.classList.toggle('bossing', on)
+  if (!on) return (bossKey = '')
+  const [name, row, line, share] = el.boss.children
+  const [ghost, bar, , num] = row.lastChild.children
+  const k = Math.max(0, Math.min(1, boss.hp / boss.max))
+  setText(num, `${fmt(Math.ceil(boss.hp))} / ${fmt(boss.max)}`)
+  bar.style.transform = ghost.style.transform = `scaleX(${k.toFixed(4)})`
+  el.boss.classList.toggle('strong', !!boss.strong)
+  const goal = door && !door.open ? (door.soon ? '' : `Defeat it to open ZONE ${door.next.n}!`) : ''
+  const pct = Math.floor(boss.share * 100)
+  // Everyone sees what their own part of the damage is and what it is good for.
+  const part = boss.state === 'fight' ? (boss.share >= BOSS_RULES.minShare ? `Your share ${pct}% ✓` : `Your share ${pct}% of the ${BOSS_RULES.minShare * 100}% you need`) : ''
+  const key = `${boss.def.name}|${goal}|${part}`
+  if (key === bossKey) return
+  bossKey = key
+  setText(name, boss.def.name.toUpperCase())
+  setText(line, goal)
+  setText(share, part)
+  share.classList.toggle('ok', boss.share >= BOSS_RULES.minShare)
+}
+
+// The goal tracker: one line with the best next goal (rules.js nextGoal).
+let goalKey = ''
+export function setGoal(goal, gift) {
+  el.goal.classList.toggle('hide', !goal)
+  el.fold.classList.toggle('hide', !layout.compact)
+  if (!goal) return
+  const key = `${goal.icon}|${goal.text}|${goal.have}|${goal.need}|${gift}`
+  if (key === goalKey) return
+  if (goalKey && goalKey.split('|')[1] !== goal.text) replay(el.goal, 'in')
+  goalKey = key
+  const [icon, body, count, present] = el.goal.children
+  icon.innerHTML = ICONS[goal.icon]
+  setText(body.firstChild, goal.text)
+  body.lastChild.firstChild.style.transform = `scaleX(${Math.min(1, goal.have / goal.need)})`
+  setText(count, goal.ready ? 'GO!' : goal.percent ? `${goal.have}%` : `${fmt(goal.have)}/${fmt(goal.need)}`)
+  el.goal.classList.toggle('ready', !!goal.ready)
+  present.classList.toggle('hide', !gift)
 }
 
 // --- Messages and cards ------------------------------------------------------------------------
@@ -149,15 +198,30 @@ export function toast(text, bad = false) {
   while (el.toasts.children.length > 3) el.toasts.lastChild.remove()
   setTimeout(() => t.remove(), 2600)
 }
-export function showNew(pet) {
+export function showNew(pet, isNew = true) {
   const sp = SPECIES[pet.s]
   const r = RARITIES[sp.rarity]
   ui.querySelector('.fresh')?.remove()
-  const e = h('div', 'fresh', `<em class="out">NEW!</em><img alt="" src="${portrait(pet.s)}"><b class="out">${SIZES[pet.z].name} ${esc(sp.name)}</b><small>${r.name}</small>`)
+  const e = h('div', `fresh r-${sp.rarity}`, `<em class="out">${isNew ? 'NEW!' : 'NEW SIZE!'}</em>${pic(pet.s, pet.g)}<b class="out">${esc(fullName(pet))}</b><small>${r.name}</small>`)
   e.style.setProperty('--r', r.color)
   e.style.setProperty('--l', r.light)
   ui.append(e)
   setTimeout(() => e.remove(), 2300)
+}
+// Large words over the middle for a moment: a boss's name, "SECRET SPAWN!". Touches go through.
+export function showTitle(text, { small = false, sub = '', cls = '' } = {}) {
+  ui.querySelector('.title')?.remove()
+  const e = h('div', `title ${small ? 'small' : ''} ${cls}`, `<b class="out">${esc(text.toUpperCase())}</b>${sub ? `<small class="out">${esc(sub)}</small>` : ''}`)
+  ui.append(e)
+  setTimeout(() => e.remove(), small ? 1900 : 2500)
+}
+// A finished quest: a small card that slides in at the side.
+export function showQuest(d) {
+  const got = [d.coins ? `<span class="ico">${ICONS.coin}</span>${fmt(d.coins)}` : '', d.power ? `<span class="ico">${ICONS.swords}</span>${fmt(d.power)}` : '', d.souls ? `<span class="ico">${ICONS.soul}</span>+${d.souls}` : ''].filter(Boolean).join(' ')
+  const e = h('div', 'done', `<em class="out">${d.head ?? 'QUEST DONE'}</em><b>${esc(d.text)}</b><small class="out">${got}</small>`)
+  el.done.append(e)
+  while (el.done.children.length > 2) el.done.firstChild.remove()
+  setTimeout(() => e.remove(), 3600)
 }
 export function showReward(big, small) {
   const e = h('div', 'reward', `<b class="out">${esc(big)}</b><small class="out">${esc(small)}</small>`)
@@ -179,9 +243,10 @@ let promptFn = null
 export const pressPrompt = () => promptKey && promptFn?.()
 
 // --- Travel cover ----------------------------------------------------------------------------------
-const TINTS = { hub: ['#d6ecff', '#4a90e0', '#1f4a8f'], meadow: ['#d6ffd0', '#4fbf55', '#1d6b34'], canyon: ['#fff0c4', '#f0a03a', '#a3521d'] }
+const HOME_TINT = ['#d6ecff', '#4a90e0', '#1f4a8f']
 export function cover(zone, name) {
-  const [a, b, c] = TINTS[zone] ?? TINTS.hub
+  const css = zoneById(zone)?.color
+  const [a, b, c] = css ? [`color-mix(in srgb, ${css}, #fff 70%)`, css, `color-mix(in srgb, ${css}, #000 55%)`] : HOME_TINT
   el.travel.style.setProperty('--t1', a)
   el.travel.style.setProperty('--t2', b)
   el.travel.style.setProperty('--t3', c)
@@ -198,6 +263,7 @@ let net = null
 export function netMessage(text, actions = []) {
   net?.remove()
   net = null
+  holdCursor('net', !!text && actions.length > 0)
   if (!text) return
   net = h('div', 'net')
   net.style.zIndex = 9
@@ -224,7 +290,7 @@ export function updateHud(dt) {
   setText(el.clock.children[2], clock(phase.left))
   const turn = phase.night ? 180 + (1 - phase.left / 90) * 180 : (1 - phase.left / 240) * 180
   el.dial.style.transform = `rotate(${(turn - 60).toFixed(0)}deg)`
-  let html = ''
+  let html = me.p.rested > 0 ? `<span class="boost rest"><span class="ico">${ICONS.tent}</span>RESTED ${clock(me.p.rested)}</span>` : ''
   for (const k in SHOP) if (boosted(me.p, k, now)) html += `<span class="boost"><span class="ico">${ICONS[SHOP[k].icon]}</span>${clock((me.p.boosts[k] - now) / 1000)}</span>`
   if (el.boosts.innerHTML !== html) el.boosts.innerHTML = html
 }

@@ -2,12 +2,12 @@
 // beating the drum.
 import { DRUM, TUTORIAL } from '../shared/balance.js'
 import { HUB, PLOT, PLOT_COUNT, insidePlot, plotToWorld } from '../shared/layout.js'
-import { drumPower, fmt, income, pennedPets, petIncome } from '../shared/rules.js'
+import { activeRaw, capped, drumPower, fmt, income, learnShare, penRaw, pennedPets, petIncome } from '../shared/rules.js'
 import { audio } from '../audio.js'
 import { shake } from '../camera.js'
 import { inputState } from '../input.js'
 import { player } from '../player.js'
-import { G, me } from './ctx.js'
+import { G, emit, me } from './ctx.js'
 import { Squad, penWalk } from './pets.js'
 import { zone } from '../zones/index.js'
 
@@ -43,22 +43,25 @@ export function leaveCamps() {
 }
 
 const P = { x: 0, z: 0 }
-function pay(p, dt) {
+// In a full camp every pet pays less often but more at once, so the air never fills with numbers.
+function pay(p, dt, crew) {
   if ((p.payIn -= dt) > 0) return
-  p.payIn = 3
+  const secs = 3 * Math.max(1, crew / 6)
+  p.payIn = secs * (0.9 + Math.random() * 0.2)
   const boost = income(me.p, true, G.link.now()) / Math.max(1, rawIncome())
-  const n = petIncome(p) * 3 * boost * (me.knobs.coinsMultiplier ?? 1)
+  const n = petIncome(p.d) * secs * boost * (me.knobs.coinsMultiplier ?? 1)
   G.numbers.show(`+$${fmt(n)}`, p.x, p.top + 0.5, p.zz, '#ffd84a', 0.95, 1.1)
   G.particles.coins(p.x, p.top, p.zz, 3)
   p.view.squashV = 5
   audio.play('coin', { x: p.x, z: p.zz, volume: 0.8, gap: 0.12 })
 }
-const rawIncome = () => pennedPets(me.p).reduce((a, x) => a + petIncome(x), 0) + me.p.active.reduce((a, id) => a + petIncome(me.p.pets.find((x) => x.id === id) ?? { s: 'budling', z: 0 }), 0)
+const rawIncome = () => penRaw(me.p) + activeRaw(me.p)
 
 // `mine`: the player's own squad, which rests in the pen while they are home.
 export function updateCamps(dt, mine, wantPlate) {
   if (zone?.id !== 'hub') return
   const cam = G.camera.position
+  const crew = pens[me.plot].list.length + (me.home ? mine.list.length : 0)
   for (let i = 0; i < PLOT_COUNT; i++) {
     if (!pens[i].list.length) continue
     const c = plotToWorld(i, 0, 0)
@@ -70,15 +73,15 @@ export function updateCamps(dt, mine, wantPlate) {
       penWalk(p, i, t)
       p.draw(t)
       if (i === me.plot) {
-        pay(p, t)
-        wantPlate('pet', p, p.x, p.top + 0.25, p.zz, 24)
+        pay(p, t, crew)
+        wantPlate('pet', p, p.x, p.top + 0.25, p.zz, crew > 10 ? 15 : 24)
       }
     }
   }
   if (me.home) {
     for (const p of mine.list) {
-      pay(p, dt)
-      wantPlate('pet', p, p.x, p.top + 0.25, p.zz, 24)
+      pay(p, dt, crew)
+      wantPlate('pet', p, p.x, p.top + 0.25, p.zz, crew > 10 ? 15 : 24)
     }
   }
 }
@@ -128,12 +131,23 @@ export function strikeAt(plot, level, volume) {
   if (zone?.id !== 'hub') return
   zone.strike(plot)
   const d = plotToWorld(plot, PLOT.drum.x, PLOT.drum.z)
-  audio.play(`drum${level}`, { x: d.x, z: d.z, volume, vary: 0.05, gap: 0.05 })
+  audio.play(`drum${Math.min(level, 11) % 12}`, { x: d.x, z: d.z, volume, vary: 0.07, gap: 0.05 })
+  // Better drums throw more light.
+  if (level > 4) for (let i = 0; i < Math.min(4, level / 5); i++) G.particles.sparkleUp(d.x, 1.6, d.z, 1.4, zone.drumColor?.(level) ?? '#ffe27a')
   G.particles.ringDust(d.x, 0.5, d.z, 1.7, '#fff0cc')
 }
+let coldAt = 0
 export function onBeat(d) {
-  G.numbers.show(`+${fmt(d.got)}`, P.x, 3.1, P.z, d.onBeat ? '#ffe27a' : '#ffb19a', d.onBeat ? 1.45 : 1.1, 0.8)
+  G.numbers.show(`+${fmt(d.got)}`, P.x, 3.1, P.z, d.cold ? '#b9c4d8' : d.onBeat ? '#ffe27a' : '#ffb19a', d.onBeat ? 1.45 : 1.1, 0.8)
   G.particles.swords(P.x, 2.5, P.z, d.onBeat ? 3 : 1)
+  // A cold drum gives little: the player hears why, once in a while.
+  if (d.cold && G.time > coldAt) {
+    coldAt = G.time + 45
+    emit('toast', { text: 'The drum has cooled down. Fight for a while and it warms up again' })
+  } else if (learnShare(me.p) < 0.35 && G.time > coldAt) {
+    coldAt = G.time + 90
+    emit('toast', { text: capped(me.p, 'drum') ? 'You learned nearly all this drum can teach' : 'This drum has little left to teach: get the next one' })
+  }
   if (d.onBeat) {
     audio.play('coin', { pitch: 0.8, volume: 0.6 })
     G.particles.hit(P.x, 2.1, P.z, '#ffe27a', 0.8)

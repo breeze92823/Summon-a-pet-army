@@ -14,10 +14,12 @@ export class Pet {
     this.key = d.id
     this.s = d.s
     this.z = d.z
+    this.g = d.g
+    this.d = d // the owner's record: experience grows in it
     this.size = SIZES[d.z]
     this.x = x
     this.zz = z
-    this.view = new CreatureView(G.batch, d.s, this.size.scale)
+    this.view = new CreatureView(G.batch, d.s, this.size.scale, { golden: !!d.g })
     this.view.pop = 0
     this.age = 0
     this.vx = 0
@@ -64,11 +66,15 @@ export class Pet {
   }
 }
 
-// A row behind the player: 1, then 2 beside it, then more rows.
-const seat = (i, n) => {
-  const row = Math.floor(i / 3)
-  const inRow = Math.min(3, n - row * 3)
-  return { side: (i - row * 3 - (inRow - 1) / 2) * 2, back: 2.3 + row * 1.9 }
+// Two lines that open like a V beside and behind the player, bigger pets further out, so the camera
+// always sees the player between them.
+const spot = { side: 0, back: 0 }
+function seat(list, i) {
+  const row = i >> 1
+  const wide = list[i].size.scale
+  spot.side = (i & 1 ? 1 : -1) * (1.5 + wide * 0.75 + row * 0.85)
+  spot.back = 1.1 + row * 1.75
+  return spot
 }
 
 export class Squad {
@@ -80,7 +86,9 @@ export class Squad {
     const next = []
     for (const d of pets) {
       const i = this.list.findIndex((p) => p.key === d.id && p.s === d.s && p.z === d.z)
-      next.push(i >= 0 ? this.list.splice(i, 1)[0] : new Pet(d, x + Math.random() - 0.5, z + Math.random() - 0.5))
+      const pet = i >= 0 ? this.list.splice(i, 1)[0] : new Pet(d, x + Math.random() - 0.5, z + Math.random() - 0.5)
+      pet.d = d
+      next.push(pet)
     }
     for (const p of this.list) p.dispose()
     this.list = next
@@ -88,7 +96,7 @@ export class Squad {
   // Moves every pet next to x, z at once (after travelling).
   gather(x, z, yaw) {
     this.list.forEach((p, i) => {
-      const s = seat(i, this.list.length)
+      const s = seat(this.list, i)
       p.x = p.gx = x - Math.sin(yaw) * s.back + Math.cos(yaw) * s.side
       p.zz = p.gz = z - Math.cos(yaw) * s.back - Math.sin(yaw) * s.side
       p.vx = p.vz = 0
@@ -109,7 +117,7 @@ export class Squad {
         const r = engaged.r + 0.75 * p.size.scale + 0.5 - (p.lunge > 0 ? 0.5 : 0)
         p.walk(dt, engaged.x + Math.sin(a) * r, engaged.z + Math.cos(a) * r, 14, Math.atan2(engaged.x - p.x, engaged.z - p.zz))
       } else {
-        const s = seat(i, n)
+        const s = seat(this.list, i)
         const gx = x - Math.sin(yaw) * s.back + Math.cos(yaw) * s.side
         const gz = z - Math.cos(yaw) * s.back - Math.sin(yaw) * s.side
         const d = p.walk(dt, gx, gz, Math.max(7, speed * 1.35), yaw)

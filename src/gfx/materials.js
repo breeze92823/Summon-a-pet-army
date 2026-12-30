@@ -1,7 +1,7 @@
 // The few materials the whole world shares. Colour comes from vertex colours, so everything
 // static in a zone merges into a handful of draw calls.
 import { MeshBasicMaterial, MeshLambertMaterial, Vector2 } from 'three'
-import { heightToNormal, toTexture } from '../textures.js'
+import { SOFT, heightToNormal, toTexture } from '../textures.js'
 
 function canvas(size) {
   const c = document.createElement('canvas')
@@ -14,7 +14,7 @@ function canvas(size) {
 function studTextures() {
   const n = 64
   const c = canvas(n)
-  const g = c.getContext('2d')
+  const g = c.getContext('2d', SOFT)
   g.fillStyle = '#f1f1f1'
   g.fillRect(0, 0, n, n)
   const box = (x, y, w, r, fill) => {
@@ -40,7 +40,7 @@ function studTextures() {
 function brickTexture() {
   const n = 32
   const c = canvas(n)
-  const g = c.getContext('2d')
+  const g = c.getContext('2d', SOFT)
   g.fillStyle = '#f4f4f4'
   g.fillRect(0, 0, n, n)
   g.fillStyle = '#ffffff'

@@ -52,6 +52,17 @@ export const SKIES = {
     night: { ...NIGHT, zenith: '#1c1748', horizon: '#6a4a78', hemiGround: '#8a6678' },
   },
 }
+// The other worlds: only what differs from the Meadow's day, and their night.
+const DAY = SKIES.meadow.day
+const sky = (day, night = {}) => ({ day: { ...DAY, ...day }, night: { ...NIGHT, ...night } })
+SKIES.peaks = sky({ zenith: '#4a90dc', horizon: '#e4f2ff', cloudAmount: 1, sunColor: '#fff6ea', sunIntensity: 1.7, sunElevation: 42, hemiSky: '#eaf4ff', hemiGround: '#cfdcec', hemiIntensity: 2.7, fogNear: 35, fogFar: 260 }, { zenith: '#0f1c50', horizon: '#4a6aa8', hemiGround: '#8fa4d0' })
+SKIES.hollow = sky({ zenith: '#2a1a5a', horizon: '#6a4aa0', cloud: '#5a3f94', cloudAmount: 0.5, sunColor: '#d8b8ff', sunIntensity: 1.3, sunElevation: 58, hemiSky: '#d9c4ff', hemiGround: '#8a78b8', hemiIntensity: 2.5, stars: 0.5, fogNear: 24, fogFar: 190 }, { zenith: '#120a34', horizon: '#43307c', hemiGround: '#6a5aa4' })
+SKIES.ocean = sky({ zenith: '#0f5f9c', horizon: '#4fc4e0', cloud: '#a8f0ff', cloudAmount: 0.35, sunColor: '#d6fbff', sunIntensity: 1.6, sunElevation: 72, hemiSky: '#c8f4ff', hemiGround: '#7fb8c8', hemiIntensity: 2.7, fogNear: 18, fogFar: 170 }, { zenith: '#04203f', horizon: '#14557c', cloudAmount: 0.2, stars: 0, hemiGround: '#4a86a4' })
+SKIES.volcano = sky({ zenith: '#4a2430', horizon: '#ff9a5c', cloud: '#5a3a3e', cloudAmount: 1, sunColor: '#ffd0a0', sunIntensity: 1.7, sunElevation: 38, sunAzimuth: -30, hemiSky: '#ffd9c4', hemiGround: '#b88474', hemiIntensity: 2.4, fogNear: 26, fogFar: 210 }, { zenith: '#1c0d18', horizon: '#a0402c', cloud: '#38222a', hemiGround: '#9a5a50' })
+SKIES.jungle = sky({ zenith: '#2f8fc0', horizon: '#d6f0b4', cloud: '#fbffe8', cloudAmount: 0.8, sunColor: '#fff0b8', sunIntensity: 1.8, sunElevation: 60, hemiSky: '#ecffe0', hemiGround: '#a8c088', hemiIntensity: 2.6, fogNear: 26, fogFar: 210 }, { zenith: '#0c2440', horizon: '#2c6a60', hemiGround: '#6a9a80' })
+SKIES.isles = sky({ zenith: '#2f9af0', horizon: '#fff0d0', cloud: '#ffffff', cloudAmount: 1, sunColor: '#fff2cc', sunIntensity: 1.9, sunElevation: 46, hemiSky: '#f0faff', hemiGround: '#e0d8e8', hemiIntensity: 2.8, fogNear: 60, fogFar: 420 }, { zenith: '#1a1f5c', horizon: '#7a6ab0', hemiGround: '#a09ad0' })
+SKIES.sanctum = sky({ zenith: '#1b1e52', horizon: '#6f6fc4', cloud: '#8f8fd8', cloudAmount: 0.45, sunColor: '#dfe2ff', sunIntensity: 1.7, sunElevation: 52, hemiSky: '#dcdcff', hemiGround: '#8c88c0', hemiIntensity: 2.5, stars: 1, fogNear: 34, fogFar: 260 }, { zenith: '#0b0c30', horizon: '#3f3f8c', hemiGround: '#6f6cb0' })
+SKIES.godfall = sky({ zenith: '#5a3a78', horizon: '#ffd890', cloud: '#ffe9c4', cloudAmount: 1, sunColor: '#ffe6a8', sunIntensity: 2, sunElevation: 32, sunAzimuth: 170, hemiSky: '#fff0d6', hemiGround: '#c8a890', hemiIntensity: 2.6, fogNear: 36, fogFar: 300 }, { zenith: '#241844', horizon: '#a0687c', hemiGround: '#a88aa4' })
 SKIES.hub = { day: { ...SKIES.meadow.day, fogNear: 90, fogFar: 460 }, night: { ...NIGHT, fogNear: 100, fogFar: 420 } }
 export const LIGHT = { shadowRange: 34 } // half-width of the sun's shadow box around the player
 

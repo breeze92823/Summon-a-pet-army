@@ -26,6 +26,20 @@ export const shake = (amount) => (trauma = Math.max(trauma, amount * motion))
 export const pushIn = (on) => (pushTarget = on ? JUICE.pushIn * motion : 0)
 export const fovKick = (degrees) => (kick = degrees * motion)
 
+// A short film: at(k, eye, look) places the camera for k = 0..1. It blends in and out of the normal
+// view and can be skipped at any time. With reduced motion there is none.
+let shot = null
+export function playShot(secs, at, done = null) {
+  if (!motion) return done?.()
+  shot = { t: 0, secs, at, done }
+}
+export function skipShot() {
+  if (shot) shot.t = Math.max(shot.t, shot.secs - 0.3)
+}
+export const filming = () => !!shot
+const eye = { x: 0, y: 0, z: 0 }
+const look = { x: 0, y: 0, z: 0 }
+
 const followed = { x: 0, y: 0, z: 0 } // smoothed feet position
 const last = { x: 0, y: 0, z: 0 }
 let ready = false
@@ -39,6 +53,8 @@ export const setView = (yaw, pitch = state.pitch, zoom = zoomTarget) => {
   state.pitch = pitch
   zoomTarget = zoomEased = zoom
 }
+// Glides to a distance, e.g. further back in a boss fight. The wheel still works from there.
+export const zoomTo = (zoom) => (zoomTarget = zoom)
 // Snaps the orbit to sit directly behind the player.
 export function syncYawToPlayer() {
   state.yaw = player.facing + Math.PI
@@ -90,7 +106,20 @@ export function update(camera, dt) {
   const want = hit < 1 ? Math.max(0.12, hit - 0.05) : 1
   clearance = want < clearance ? want : clearance + (want - clearance) * (1 - Math.exp(-CAMERA.clearEase * dt))
   camera.position.set(lx + (px - lx) * clearance, ly + (py - ly) * clearance, lz + (pz - lz) * clearance)
-  camera.lookAt(lx, ly, lz)
+  if (shot) {
+    shot.t += dt
+    const k = Math.min(1, shot.t / shot.secs)
+    shot.at(k, eye, look)
+    const ease = (v) => v * v * (3 - 2 * v)
+    const w = ease(Math.min(1, shot.t / 0.35)) * ease(Math.min(1, Math.max(0, shot.secs - shot.t) / 0.3))
+    camera.position.set(camera.position.x + (eye.x - camera.position.x) * w, camera.position.y + (eye.y - camera.position.y) * w, camera.position.z + (eye.z - camera.position.z) * w)
+    camera.lookAt(lx + (look.x - lx) * w, ly + (look.y - ly) * w, lz + (look.z - lz) * w)
+    if (k >= 1) {
+      const end = shot.done
+      shot = null
+      end?.()
+    }
+  } else camera.lookAt(lx, ly, lz)
 
   if (trauma > 0.002) {
     camera.position.x += Math.sin(time * 71) * trauma

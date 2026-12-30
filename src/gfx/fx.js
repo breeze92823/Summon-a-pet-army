@@ -1,5 +1,6 @@
 // Pooled effects, each kind drawn in ONE draw call: particles, rising numbers and world labels.
 import { AddEquation, CanvasTexture, CustomBlending, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, ShaderMaterial, SRGBColorSpace } from 'three'
+import { SOFT } from '../textures.js'
 import { rgb } from './voxel.js'
 
 function makeCanvas(w, h) {
@@ -31,7 +32,7 @@ export const SPRITE = { dot: 0, disc: 1, spark: 2, brick: 3, ring: 4, coin: 5, s
 function spriteSheet() {
   const s = 64
   const c = makeCanvas(s * 4, s * 4)
-  const g = c.getContext('2d')
+  const g = c.getContext('2d', SOFT)
   const cell = (i, draw) => {
     g.save()
     g.translate((i % 4) * s + s / 2, Math.floor(i / 4) * s + s / 2)
@@ -312,7 +313,7 @@ const GLYPHS = '0123456789+-$.,!KMBTQaix '
 export function createNumbers(scene) {
   const H = 80
   const c = makeCanvas(1024, 256)
-  const g = c.getContext('2d')
+  const g = c.getContext('2d', SOFT)
   const tex = new CanvasTexture(c)
   tex.colorSpace = SRGBColorSpace
   const box = {} // glyph -> [u0, v0, u1, v1, width / height]
@@ -438,7 +439,7 @@ export function createLabels(scene, capacity = 48) {
   const cols = 6
   const rows = Math.ceil(capacity / cols)
   const c = makeCanvas(cols * CW, rows * CH)
-  const g = c.getContext('2d')
+  const g = c.getContext('2d', SOFT)
   const tex = new CanvasTexture(c)
   tex.colorSpace = SRGBColorSpace
   const geo = quads(capacity, { aPos: 4, aUv: 4, aFade: 2 })

@@ -1,13 +1,17 @@
 // The game's windows: Army, Index, Shop, Upgrades, Tips, Offline earnings and the knockout screen.
 // One at a time. They redraw from the profile and only ever ASK the server to change something.
-import { ARMY, DRUMS, INDEX_REWARDS, PLOTS, RARITIES, RARITY_ORDER, SHOP, SIZES, SPECIES, SPECIES_IDS, UPGRADES, ZONES, zoneById } from '../shared/balance.js'
+import { ARMY, BOUNTY, DAILY, DRUMS, GIFTS, LOCKED_ZONES, PLOTS, QUESTS, RARITIES, RARITY_ORDER, SHOP, SIZES, SPECIES, SPECIES_IDS, STARS, UPGRADES, WORLD_REWARD, ZONES, bossSpecies, speciesOf, zoneById } from '../shared/balance.js'
+import { WILD } from '../shared/layout.js'
 import * as R from '../shared/rules.js'
 import { audio } from '../audio.js'
 import * as bloxity from '../bloxity.js'
 import { G, emit, me, on } from '../game/ctx.js'
 import { button, clock, esc, h } from './dom.js'
 import { ICONS } from './icons.js'
-import { portrait } from './portraits.js'
+import { layout } from './layout.js'
+import { pic, thing } from './portraits.js'
+import { buildDrum, buildPlot } from '../zones/plot.js'
+import { hidePreview, showPreview } from './preview.js'
 
 export const CALM_KEY = 'summon-a-pet-army:calm'
 let ui = null
@@ -71,7 +75,7 @@ function petCard(pet, selected, fn) {
   const sp = SPECIES[pet.s]
   const size = SIZES[pet.z]
   const r = RARITIES[sp.rarity]
-  const b = button(`pet ${selected ? 'sel' : ''}`, `<div class="pic"><img alt="" src="${portrait(pet.s)}"></div><b class="out">${esc(sp.name)}</b><small class="out" style="color:${size.color}">${size.name}</small><span class="pw out">${ico('paw')}${R.fmt(R.petPower(pet))}</span>`, fn, `${size.name} ${sp.name}`)
+  const b = button(`pet r-${sp.rarity} ${selected ? 'sel' : ''}`, `<div class="pic">${pic(pet.s, pet.g)}</div><i class="lv out">Lv ${R.petLevel(pet)}</i><b class="out">${esc(sp.name.replace(/^The |,.*$/g, ''))}</b><small class="out" style="color:${pet.g ? '#ffe27a' : size.color}">${R.petTitle(pet)}</small><span class="pw out">${ico('paw')}${R.fmt(R.petPower(pet))}</span>`, fn, `${size.name} ${sp.name}`)
   b.style.setProperty('--r', r.color)
   b.style.setProperty('--l', r.light)
   return b
@@ -102,7 +106,7 @@ export function openArmy() {
       else tray.append(h('div', 'slot', 'EMPTY'))
     }
     const cost = R.slotCost(p)
-    if (cost !== null) tray.append(button('slot buy out', `${ico('plus')}NEW SLOT${price(cost)}`, () => send('buySlot'), 'Buy a new slot'))
+    if (cost !== null) tray.append(button('slot buy out', R.capped(p, 'slot') ? `${ico('lock')}NEXT WORLD` : `${ico('plus')}NEW SLOT${price(cost)}`, () => send('buySlot'), 'Buy a new slot'))
     const tray2 = body.querySelector('.s')
     for (const x of stored) tray2.append(petCard(x, x.id === selected, pick(x)))
     if (!stored.length) tray2.append(h('div', 'empty', 'Empty'))
@@ -124,7 +128,7 @@ export function openArmy() {
         open.draw()
       }))
       else if (active.length < p.slots) foot.append(button('btn', 'EQUIP', equip))
-      const rare = RARITY_ORDER.indexOf(R.petRarity(pet)) >= 2 || pet.z >= 4
+      const rare = RARITY_ORDER.indexOf(R.petRarity(pet)) >= 2 || pet.z >= 4 || pet.g
       foot.append(button('btn red', confirmSell === pet.id ? 'REALLY SELL?' : `${ico('coin')}SELL ${R.fmt(R.petPrice(pet))}`, () => {
         if (rare && confirmSell !== pet.id) {
           confirmSell = pet.id
@@ -149,37 +153,182 @@ export function openArmy() {
 }
 
 // --- Index -------------------------------------------------------------------------------------
-export function openIndex() {
+// Left the worlds, in the middle the eight of one world, right the chosen creature in 3D. On phones the
+// worlds become a strip and the details a sheet that slides up.
+let indexZone = null
+let indexPick = null
+let indexTab = 'zones'
+export function openIndex(at = null) {
   const fresh = new Set(Object.keys(me.p.index).filter((k) => me.p.index[k] === 1))
-  show('index', { title: 'INDEX', uses: ['index', 'rewards'], onClose: () => send('indexSeen') }, (body) => {
+  if (typeof at === 'string') indexZone = at
+  indexZone ??= me.zone === 'hub' ? R.topZone(me.p).id : me.zone
+  indexPick = null
+  let sheet = false // phones: the details are up
+  const world = (z) => {
+    const n = R.worldFound(me.p, z.id)
+    const open = me.p.zones.includes(z.id)
+    const b = button(`wz ${z.id === indexZone ? 'on' : ''} ${open ? '' : 'far'}`, `${ico(z.icon)}<span><small class="out">ZONE ${z.n}</small><b class="out">${z.name.toUpperCase()}</b><i><u style="width:${n * 12.5}%"></u></i></span><em class="out">${n}/8</em>${R.canClaimWorld(me.p, z.id) ? '<strong class="out">!</strong>' : ''}`, () => {
+      indexZone = z.id
+      indexPick = null
+      sheet = false
+      audio.ui('click')
+      open_.draw()
+    }, z.name)
+    b.style.setProperty('--z', z.color)
+    return b
+  }
+  const card = (id) => {
+    const sp = SPECIES[id]
+    const r = RARITIES[sp.rarity]
+    const has = me.p.index[id]
+    const b = button(`cr r-${sp.rarity} ${has ? '' : 'unknown'} ${id === indexPick ? 'on' : ''}`, `<div class="pic">${pic(id)}${has ? '' : '<q class="out">?</q>'}</div><b class="out">${has ? esc(sp.name.replace(/,.*$/, '')) : '???'}</b><small class="out">${r.name}</small>${fresh.has(id) ? '<em class="out">NEW!</em>' : ''}`, () => {
+      indexPick = id
+      sheet = true
+      audio.ui('click')
+      open_.draw()
+    }, has ? sp.name : 'Unknown creature')
+    b.style.setProperty('--r', r.color)
+    b.style.setProperty('--l', r.light)
+    b.style.setProperty('--d', r.dark)
+    return b
+  }
+  function detail(box) {
+    const id = indexPick
+    const sp = SPECIES[id]
+    const r = RARITIES[sp.rarity]
+    const has = me.p.index[id]
+    const bits = me.p.sizes[id] ?? 0
+    const stars = me.p.stars[sp.zone] ?? 0
+    box.className = `detail r-${sp.rarity} ${has ? '' : 'unknown'} ${sheet ? 'up' : ''}`
+    box.style.setProperty('--r', r.color)
+    box.style.setProperty('--l', r.light)
+    box.style.setProperty('--d', r.dark)
+    const best = { s: id, z: 2, x: 0 }
+    box.innerHTML = `<div class="stage"><canvas width="320" height="320" data-bg="${has ? r.light : '#8fa4b8'}"></canvas>${has ? '' : '<q class="out">?</q>'}</div><div class="info"><h3 class="out">${has ? esc(sp.name) : '???'}</h3><span class="rar out">${r.name}</span><div class="nums"><span class="out">${ico('coin')}${has ? `${R.fmt(R.petIncome(best))}/s` : '???'}</span><span class="out pw">${ico('paw')}${has ? R.fmt(R.petPower(best)) : '???'}</span></div>${has ? `<div class="sizes">${SIZES.map((z, i) => `<i class="${bits & (1 << i) ? 'on' : ''}" style="--c:${z.color}">${z.name}</i>`).join('')}<i class="${bits & 32 ? 'on' : ''}" style="--c:#ffd84a">Golden</i></div>` : `<p class="out">${sp.boss ? 'Beat it to catch it!' : 'Catch it to unlock!'}</p>`}${sp.boss ? `<div class="stars">${STARS.list.map((q, i) => `<span class="${stars & (1 << i) ? 'on' : ''}">${ico('star')}<small>${q.what}</small></span>`).join('')}</div>` : ''}</div>`
+    box.append(button('back', '✕', () => {
+      sheet = false
+      audio.ui('close')
+      open_.draw()
+    }, 'Close details'))
+    showPreview(box.querySelector('canvas'), id)
+  }
+  let open_ = null
+  show('index', { uses: ['index', 'worlds', 'sizes', 'stars'], onClose: () => {
+    hidePreview()
+    send('indexSeen')
+  } }, (body, foot, head) => {
+    open_ = open
     const p = me.p
     const found = R.foundCount(p)
-    const total = SPECIES_IDS.length * SIZES.length
-    const next = INDEX_REWARDS[p.rewards]
-    body.innerHTML = `<div class="goal"><b>${found}/${total}</b><div class="track"><u style="width:${next ? Math.min(100, (found / next.found) * 100) : 100}%"></u></div><span class="btnp"></span></div>`
-    if (next) {
-      const ready = found >= next.found
-      const b = button(`btn ${ready ? 'gold' : 'grey'}`, `${ico('coin')}${R.fmt(next.coins)} ${ready ? 'CLAIM' : `at ${next.found}`}`, () => send('indexReward'))
-      b.disabled = !ready
-      body.querySelector('.btnp').append(b)
+    head.innerHTML = `<h2 class="out">UNLOCKED</h2><div class="track"><u style="width:${(found / SPECIES_IDS.length) * 100}%"></u></div><div class="stat out">${ico('coin')}+${Math.round(WORLD_REWARD.income * 100 * p.worlds.length)}%</div><div class="stat out">${ico('book')}${found}/${SPECIES_IDS.length}</div>`
+    const keep = body.querySelector('.worlds')
+    const [sx, sy] = [keep?.scrollLeft ?? 0, keep?.scrollTop ?? 0]
+    const same = keep?.dataset.tab === indexTab
+    body.innerHTML = `<div class="ixl"><div class="tabs"></div><div class="worlds" data-tab="${indexTab}"></div></div><div class="ixm"></div><div class="detail"></div>`
+    const [left, middle, box] = body.children
+    const tab = (id, text) => left.firstChild.append(button(`tab out ${indexTab === id ? 'on' : ''}`, text, () => {
+      indexTab = id
+      sheet = false
+      audio.ui('click')
+      open_.draw()
+    }))
+    tab('zones', 'ZONES')
+    tab('events', 'EVENTS')
+    const list = left.lastChild
+    body.classList.toggle('soon', indexTab === 'events')
+    if (indexTab === 'events') {
+      hidePreview()
+      list.innerHTML = '<div class="wz lock"><span><b class="out">COMING SOON</b></span></div>'
+      middle.innerHTML = `<div class="later">${ico('gift')}<b class="out">EVENTS</b><p>Special creatures will visit from time to time. Coming soon!</p></div>`
+      return
     }
-    for (const zone of ZONES.filter((z) => SPECIES_IDS.some((s) => SPECIES[s].zone === z.id))) {
-      body.append(h('h4', '', zone.name.toUpperCase()))
-      const grid = h('div', 'grid')
-      for (const s of SPECIES_IDS.filter((id) => SPECIES[id].zone === zone.id)) {
-        SIZES.forEach((size, z) => {
-          const key = `${s}:${z}`
-          const has = p.index[key]
-          const r = RARITIES[SPECIES[s].rarity]
-          const e = h('div', `ix ${has ? '' : 'unknown'}`, `<img alt="" src="${portrait(s)}" style="scale:${0.72 + z * 0.07}"><b>${has ? `${size.name} ${esc(SPECIES[s].name)}` : `${size.name} ???`}</b>${fresh.has(key) ? '<em>NEW</em>' : ''}`)
-          e.style.setProperty('--r', r.color)
-          e.style.setProperty('--l', r.light)
-          grid.append(e)
-        })
-      }
-      body.append(grid)
+    for (const z of ZONES) list.append(world(z))
+    for (let i = 0; i < LOCKED_ZONES; i++) list.append(h('div', 'wz lock', `${ico('lock')}<span><small class="out">ZONE ???</small><b class="out">???</b></span>`))
+    list.scrollLeft = sx
+    list.scrollTop = sy
+    if (!same) list.querySelector('.on')?.scrollIntoView({ block: 'center', inline: 'center' })
+    const z = zoneById(indexZone)
+    const ids = speciesOf(z.id)
+    indexPick ??= ids.find((id) => fresh.has(id)) ?? ids[0]
+    const n = R.worldFound(p, z.id)
+    middle.innerHTML = `<div class="zh">${ico(z.icon)}<b class="out">ZONE ${z.n} · ${z.name.toUpperCase()}</b><i><u style="width:${n * 12.5}%"></u></i><em class="out">${n}/8</em></div><div class="cards"></div><div class="rew"><b class="out">REWARDS:</b><span class="r1 out">${ico('coin')}+${WORLD_REWARD.income * 100}% income</span><span class="r2 out">${ico('soul')}+${WORLD_REWARD.souls} Mystery Soul</span></div>`
+    middle.firstChild.style.setProperty('--z', z.color)
+    for (const id of ids) middle.children[1].append(card(id))
+    const done = p.worlds.includes(z.id)
+    const claim = button(`btn ${n === 8 && !done ? 'gold' : 'blue'}`, done ? 'DONE ✓' : n === 8 ? 'CLAIM' : `${n}/8`, () => send('claimWorld', { zone: z.id }))
+    claim.disabled = done || n < 8
+    middle.lastChild.append(claim)
+    detail(box)
+  })
+}
+
+// --- Quests: the goal, the world's chain, today's quests and the daily gift ---------------------------
+const reward = (r) => `<span class="rw out">${r.coins ? `${ico('coin')}${R.fmt(r.coins)}` : ''}${r.power ? `${ico('swords')}${R.fmt(r.power)}` : ''}${r.souls ? `${ico('soul')}+${r.souls}` : ''}${r.boost ? `${ico(SHOP[r.boost].icon)}${r.minutes} min` : ''}</span>`
+export const giftWaits = () => me.p.tut >= 7 && R.dayOf(G.link.now()) > me.p.gift.day
+const questRow = (icon, text, have, need, r, cls = '') => h('div', `item q ${cls}`, `${ico(icon)}<div class="t"><b>${esc(text)}</b><div class="bar"><u style="width:${Math.min(100, (have / need) * 100)}%"></u><small>${R.fmt(Math.min(have, need))}/${R.fmt(need)}</small></div>${r ? reward(r) : ''}</div>`)
+export function openQuests() {
+  show('quests', { title: 'QUESTS', uses: ['quests', 'daily', 'gift', 'bounty', 'souls', 'zones'] }, (body) => {
+    const p = me.p
+    const goal = R.nextGoal(p, me.zone)
+    body.innerHTML = ''
+    const next = h('div', 'item next', `${ico(goal.icon)}<div class="t"><small>YOUR NEXT GOAL</small><b>${esc(goal.text)}</b><small>${esc(goalHint(goal))}</small></div>`)
+    next.append(button('btn', `${ico('arrow')}SHOW ME`, () => {
+      closeWindow()
+      emit('guide', goal)
+    }))
+    body.append(next)
+    if (giftWaits()) body.append(giftRow())
+    if (p.souls > 0) body.append(soulRow())
+    const top = me.zone === 'hub' ? R.topZone(p) : zoneById(me.zone)
+    for (const z of [...p.zones].reverse().map(zoneById)) {
+      const q = R.questOf(p, z.id)
+      if (!q || (z !== top && z !== R.topZone(p))) continue
+      const st = p.quests[z.id] ?? { n: 0, c: 0 }
+      body.append(h('h4', '', `${z.name.toUpperCase()} &nbsp;${st.n}/${QUESTS[z.id].length}`))
+      body.append(questRow(R.QUEST_ICONS[q[0]], R.questText(q, z.id), st.c, q[1], R.questReward(p, st.n)))
+      if (z === R.topZone(p)) body.append(questRow('fist', `Hunting bounty: beat ${BOUNTY.count} creatures in ${z.name}`, p.bounty, BOUNTY.count, R.bountyReward(p)))
+    }
+    if (p.daily.list.length) {
+      body.append(h('h4', '', 'TODAY'))
+      p.daily.list.forEach((d, i) => {
+        const q = DAILY.list[d.q]
+        const e = questRow(R.QUEST_ICONS[q[0]], R.questText(q), d.done ? q[1] : d.c, q[1], d.done ? null : R.dailyReward(p), d.done ? 'ok' : '')
+        if (d.done) e.append(h('div', 'tick out', '✓'))
+        else if (p.daily.rerolls > 0) e.append(button('btn grey', 'SWAP', () => {
+          send('reroll', { i })
+          audio.ui('click')
+        }, 'Swap this quest once a day'))
+        body.append(e)
+      })
     }
   })
+}
+function giftRow() {
+  const n = me.p.gift.n % GIFTS.length
+  const e = h('div', 'item gift', `${ico('gift')}<div class="t"><b>Daily gift ${n + 1} of ${GIFTS.length}</b><div class="days">${GIFTS.map((g, i) => `<i class="${i < n ? 'had' : i === n ? 'now' : ''}">${ico(g.coins ? 'coin' : g.drum ? 'swords' : g.souls ? 'soul' : SHOP[g.boost].icon)}</i>`).join('')}</div>${reward(R.giftOf(me.p))}</div>`)
+  e.append(button('btn gold', 'TAKE', () => send('gift')))
+  return e
+}
+function soulRow() {
+  const e = h('div', 'item', `${ico('soul')}<div class="t"><b>Mystery Soul ×${me.p.souls}</b><small>A random creature from the worlds you have opened</small></div>`)
+  e.append(button('btn', 'OPEN', () => send('soul')))
+  return e
+}
+// What to do about a goal, in one sentence.
+export function goalHint(g) {
+  const z = g.zone && zoneById(g.zone)
+  if (g.where === 'boss') return g.ready ? `${z.name}, at the far end of the valley` : R.advice(me.p, g.zone)
+  if (g.where === 'drum' && !g.quest) return 'At the sign beside your drum'
+  if (g.where === 'plot') return 'At the sign beside your pen'
+  if (g.where === 'slot') return 'In the ARMY window'
+  if (g.where === 'index') return 'In the INDEX'
+  if (g.where === 'drum') return 'At your camp'
+  if (g.where === 'buy') return 'Upgrades shrine, drum, camp or army slot'
+  if (g.where === 'level') return 'Pets learn in the pen and by fighting beside you'
+  if (g.where === 'chest') return 'A beam of light shows where one has appeared'
+  if (g.where === 'place') return `Somewhere in ${z.name}`
+  if (z) return `In ${z.name}`
+  return ''
 }
 
 // --- Shop: everything costs Coins ------------------------------------------------------------------
@@ -199,7 +348,8 @@ export function openShop() {
       row(item.icon, item.name, `${item.what}, ${item.minutes} min${left > 0 ? ` <b style="display:inline;font-size:1em;color:#2f8f3a">${clock(left)} left</b>` : ''}`, R.shopPrice(me.p, k), () => send('shop', { k }))
     }
     const slot = R.slotCost(me.p)
-    row('paw', 'Army Slot', 'One more pet fights beside you', slot, () => send('buySlot'), slot === null ? 'MAX' : null)
+    const wait = slot !== null && R.capped(me.p, 'slot')
+    row('paw', 'Army Slot', 'One more pet fights beside you', slot, () => send('buySlot'), slot === null ? 'MAX' : wait ? 'NEXT WORLD' : null)
     videoRow(body)
   })
 }
@@ -224,17 +374,17 @@ function videoRow(body) {
 }
 
 // --- Upgrades shrine --------------------------------------------------------------------------------
-const UP_ICONS = { speed: 'boot', punch: 'fist', crit: 'crit', income: 'coin' }
 export function openUpgrades() {
-  show('upgrades', { title: 'UPGRADES', uses: ['coins', 'up', 'drum', 'plot'] }, (body, foot, head) => {
+  show('upgrades', { title: 'UPGRADES', uses: ['coins', 'up', 'zones'] }, (body, foot, head) => {
     const p = me.p
     head.innerHTML = `<h2 class="out">UPGRADES</h2><div class="stat out">${ico('coin')}${R.fmt(p.coins)}</div>`
     body.innerHTML = ''
     for (const [k, u] of Object.entries(UPGRADES)) {
       const cost = R.upgradeCost(p, k)
-      const e = h('div', 'item', `${ico(UP_ICONS[k])}<div class="t"><b>${u.name}</b><small>${u.what}</small><div class="pips">${Array.from({ length: u.max }, (_, i) => `<i class="${i < p.up[k] ? 'on' : ''}"></i>`).join('')}</div></div>`)
-      const b = button(`btn ${cost !== null && p.coins >= cost ? '' : 'poor'}`, cost === null ? 'MAX' : `${ico('coin')}${R.fmt(cost)}`, () => send('upgrade', { k }))
-      b.disabled = cost === null
+      const wait = cost !== null && R.capped(p, k)
+      const e = h('div', 'item', `${ico(u.icon)}<div class="t"><b>${u.name} <span class="lvl">${p.up[k]}/${u.max}</span></b><small>${u.what}</small><div class="bar"><u style="width:${(p.up[k] / u.max) * 100}%"></u></div></div>`)
+      const b = button(`btn ${cost !== null && p.coins >= cost ? '' : 'poor'}`, cost === null ? 'MAX' : wait ? 'NEXT WORLD' : `${ico('coin')}${R.fmt(cost)}`, () => send('upgrade', { k }))
+      b.disabled = cost === null || wait
       e.append(b)
       body.append(e)
     }
@@ -247,10 +397,12 @@ export function openSign(kind) {
   show(kind, { title: kind === 'drum' ? 'DRUM' : 'CAMP', small: true, uses: ['coins', kind] }, (body, foot) => {
     const lv = me.p[kind]
     const next = list[lv + 1]
-    const line = (x) => (kind === 'drum' ? `+${R.fmt(x.power)} Power per beat` : `${x.pen} pets live in the pen and always earn`)
-    body.innerHTML = `<div class="item">${ico(kind === 'drum' ? 'drum' : 'fence')}<div class="t"><b>${list[lv].name}</b><small>${line(list[lv])}</small></div></div>${next ? `<div class="center" style="font-size:22px">▼</div><div class="item" style="background:#e3f7d3">${ico(kind === 'drum' ? 'drum' : 'fence')}<div class="t"><b>${next.name}</b><small>${line(next)}</small></div></div>` : '<p class="center">This is the best one!</p>'}`
+    const line = (x) => (kind === 'drum' ? `+${R.fmt(x.power)} Power per beat, teaches up to about ${R.fmt(x.teaches)}` : `${x.pen} pets live in the pen. Away: ${Math.round(x.off * 100)}% of your income`)
+    const shot = (n) => `<img class="thing" alt="" src="${kind === 'drum' ? thing(`drum${n}`, () => buildDrum(n), { height: 2, wide: 3.4 }) : thing(`plot${n}`, () => buildPlot(n, true), { height: 6, wide: 30, up: 0.62 })}">`
+    body.innerHTML = `<div class="item">${shot(lv)}<div class="t"><b>${list[lv].name}</b><small>${line(list[lv])}</small></div></div>${next ? `<div class="center" style="font-size:22px">▼</div><div class="item" style="background:#e3f7d3">${shot(lv + 1)}<div class="t"><b>${next.name}</b><small>${line(next)}</small></div></div>` : '<p class="center">This is the best one!</p>'}`
     foot.innerHTML = ''
-    if (next) foot.append(button(`btn ${me.p.coins >= next.cost ? 'gold' : 'poor'}`, `${ico('coin')}${R.fmt(next.cost)}`, () => send(kind === 'drum' ? 'upDrum' : 'upPlot')))
+    if (next && R.capped(me.p, kind)) foot.append(h('p', 'center', `Open the next world to get the ${next.name}`))
+    else if (next) foot.append(button(`btn ${me.p.coins >= next.cost ? 'gold' : 'poor'}`, `${ico('coin')}${R.fmt(next.cost)}`, () => send(kind === 'drum' ? 'upDrum' : 'upPlot')))
   })
 }
 
@@ -258,11 +410,13 @@ export function openSign(kind) {
 export function openTips() {
   const rows = [
     ['fist', 'Punch', 'Hold to keep punching. Every third hit is stronger.'],
-    ['drum', 'Drum', 'Tap when the ring lights up for +50% Power.'],
+    ['drum', 'Drum', 'Hold to beat it, or tap when the ring lights up for a small bonus. A drum warms up again while you fight.'],
+    ['star', 'Levels', 'Pets gain levels by working and by fighting beside you.'],
+    ['tent', 'Away', 'Your camp works on while you are gone, and you come back rested: +50% Coins and drum Power for a while.'],
     ['fence', 'Pen', 'Stored pets live in your pen and earn Coins all the time. Pets with you earn while you are home.'],
     ['paw', 'Sizes', 'Tiny, Small, Medium, Large, Huge: bigger pets are stronger and earn more.'],
     ['clover', 'Night', 'Rare creatures come out at night.'],
-    ['swords', 'Bosses', 'Leave the red circles before they fill. Beating a boss opens the next zone.'],
+    ['skull', 'Bosses', 'Leave the red shapes before they fill. Do at least 10% of the damage yourself and your own door opens.'],
   ]
   show('tips', { title: 'TIPS' }, (body) => {
     body.innerHTML = rows.map(([i, a, b]) => `<div class="item">${ico(i)}<div class="t"><b>${a}</b><small>${b}</small></div></div>`).join('')
@@ -282,18 +436,46 @@ export function openTips() {
   })
 }
 
-// --- While you were away ----------------------------------------------------------------------------------
-export function openOffline({ secs, coins }) {
+// --- While you were away: the only window that opens by itself, once per visit -------------------------------
+export function openOffline(d) {
+  const { secs = 0, coins = 0, power = 0, levels = 0, rested = 0 } = d ?? {}
   const t = secs >= 3600 ? `${Math.floor(secs / 3600)} h ${Math.floor((secs % 3600) / 60)} min` : `${Math.max(1, Math.floor(secs / 60))} min`
-  show('offline', { title: 'WELCOME BACK', small: true, uses: [], ads: false }, (body, foot) => {
-    body.innerHTML = `<div class="center"><p>While you were away for ${t},<br>your pets earned</p><div class="big out">+$${R.fmt(coins)}</div></div>`
+  let shown = false
+  show('offline', { title: 'WELCOME BACK', small: true, uses: ['gift'], ads: false }, (body, foot) => {
+    const p = me.p
+    const goal = R.nextGoal(p, 'hub')
+    const crew = [...R.pennedPets(p), ...R.activePets(p)].slice(0, 6)
+    body.innerHTML = d ? `<div class="center"><p>While you were away for ${t}, your camp worked on:</p><div class="crew">${crew.map((x, i) => `<span style="animation-delay:${-i * 0.23}s">${pic(x.s, x.g)}</span>`).join('')}</div><div class="big out"><span class="ico">${ICONS.coin}</span><span class="n1">0</span> &nbsp;<span class="ico">${ICONS.swords}</span><span class="n2">0</span></div>${levels ? `<p>${levels} pet level${levels > 1 ? 's' : ''} gained</p>` : ''}${rested > 60 ? `<p class="rested">Rested: +50% Coins and drum Power for ${Math.round(rested / 60)} min</p>` : ''}</div>` : ''
+    if (giftWaits()) body.append(giftRow())
+    body.append(h('div', 'item next', `${ico(goal.icon)}<div class="t"><small>A GOOD NEXT STEP</small><b>${esc(goal.text)}</b><small>${esc(goalHint(goal))}</small></div>`))
+    const [a, b] = [body.querySelector('.n1'), body.querySelector('.n2')]
+    if (a) {
+      // Counts up the first time, then stands still.
+      const from = performance.now()
+      const tick = () => {
+        const k = shown ? 1 : Math.min(1, (performance.now() - from) / 1300)
+        const e = 1 - (1 - k) ** 3
+        a.textContent = R.fmt(coins * e)
+        b.textContent = R.fmt(power * e)
+        if (k < 1 && a.isConnected) requestAnimationFrame(tick)
+        else shown = true
+      }
+      tick()
+    }
     foot.innerHTML = ''
-    foot.append(button('btn', 'NICE!', () => {
+    foot.style.justifyContent = 'center'
+    foot.append(button('btn', 'LET\'S GO!', () => {
       closeWindow()
       audio.ui('buy')
-      emit('coinFly', {})
+      if (coins) emit('coinFly', {})
+      emit('guide', goal)
     }))
   })
+}
+// Shown when a session is about to end by itself (a calm moment at home): what pets will earn meanwhile.
+export function restLine() {
+  const g = R.awayGain(me.p, 8 * 3600)
+  return `Good place for a break: 8 hours away bring about $${R.fmt(g.coins)} and ${R.fmt(g.power)} Power`
 }
 
 // --- Knocked out: Bloxity's countdown runs the Respawn button (section "Death screen") -----------------------
@@ -347,4 +529,7 @@ export function closeDown() {
 }
 
 export const armyIsFull = () => me.p.pets.length >= ARMY.storageMax
+export const bossName = (zone) => SPECIES[bossSpecies(zone)].name
+export const placeName = (zone, i) => WILD[zone].places[i].name
+export const isCompact = () => layout.compact
 export const zoneName = (id) => (id === 'hub' ? 'Home' : zoneById(id)?.name ?? '')

@@ -1,43 +1,29 @@
-// Zone 1: a bright valley running north to the Mossgolem's gate.
+// Zone 1: a bright valley running north to the Grovewarden's gate.
 import { Mesh } from 'three'
 import { WILD, padOf } from '../shared/layout.js'
 import { Builder } from '../gfx/builder.js'
 import { waterMat } from '../gfx/materials.js'
 import { mulberry32 } from '../textures.js'
-import { solidBox, solidPole } from '../physics.js'
-import { birch, bush, cliffLine, flowers, ground, mushroom, nextFrame, pad, reed, rock, stump, tree, tuft } from './kit.js'
+import { arena, createDoor, gateway } from './gate.js'
+import { birch, bush, flowers, ground, mushroom, nextFrame, pad, reed, rock, stump, tree, tuft, valleyWalls } from './kit.js'
 
-const BLUE = ['#5069c8', '#5a75d4', '#4860bc', '#6480de']
-const GRASS = '#5cb03e'
+const LOOK = {
+  wall: { colors: ['#5069c8', '#5a75d4', '#4860bc', '#6480de'], cap: '#5cb03e' },
+  arena: { side: '#7f9088', top: '#c9c6ae', rim: '#8dffb0' },
+  gate: { wall: '#4257a8', cap: '#5cb03e', frame: '#8d98a8', trim: '#6f7c92', slab: '#a3957c' },
+}
 
-export async function buildMeadow(detail) {
+export async function build(detail) {
   const L = WILD.meadow
   const rand = mulberry32(20)
   const b = new Builder()
-  const { boss, home } = L
+  const { home } = L
   ground(b, -60, -120, 60, 72, '#a0e86c', '#86d855')
 
-  // --- Valley walls, wider in the middle ---
-  const wall = { colors: BLUE, cap: GRASS }
-  const west = [[-34, 66], [-46, 44], [-50, 10], [-50, -30], [-44, -66], [-30, -96], [-14, -106]]
-  for (let i = 0; i < west.length - 1; i++) {
-    for (const side of [1, -1]) {
-      const ax = west[i][0] * side
-      const bx = west[i + 1][0] * side
-      const az = west[i][1]
-      const bz = west[i + 1][1]
-      // The normal pointing away from the valley's middle.
-      let out = Math.atan2(az - bz, bx - ax)
-      if (Math.sin(out) * (ax + bx) < 0) out += Math.PI
-      cliffLine(b, rand, ax, az, bx, bz, out, wall)
-    }
-  }
-  cliffLine(b, rand, -36, 66, 36, 66, 0, { ...wall, terraces: 2 })
+  valleyWalls(b, rand, LOOK.wall, [[-34, 66], [-46, 44], [-50, 10], [-50, -30], [-44, -66], [-32, -96], [-20, -105]])
   await nextFrame()
-
-  // --- Boss arena and gate ---
-  arena(b, boss.x, boss.z, boss.r)
-  gate(b, 0, -105)
+  arena(b, 'meadow', LOOK, daisies)
+  gateway(b, 'meadow', LOOK, vinePillar)
   await nextFrame()
 
   // --- Trees and rocks: the sides are full, the middle stays open ---
@@ -72,8 +58,11 @@ export async function buildMeadow(detail) {
   for (const w of water.finish({ castShadow: false }).children) {
     group.add(new Mesh(w.geometry, waterMat))
   }
+  const door = createDoor('meadow', LOOK)
+  group.add(door.group)
   return {
     group,
+    door,
     lamps: [],
     motes: '#fff6c0',
     labels: [{ text: 'HOME', sub: 'TO THE CAMP', color: '#ffffff', x: home.x, y: 4.6, z: home.z, size: 1.5 }],
@@ -83,42 +72,44 @@ export async function buildMeadow(detail) {
   }
 }
 
-function arena(b, x, z, r) {
-  b.cyl(x, 0, z, r, r - 0.4, 0.22, '#8d98a8', { seg: 48, top: '#c3cbd2' })
-  b.ring(x, 0.23, z, r - 3.2, r - 1.6, '#e6b9cf', { seg: 48 })
-  b.ring(x, 0.23, z, r - 6.4, r - 5.6, '#7fbd68', { seg: 48 })
-  b.ring(x, 0.23, z, 5.4, 6.4, '#7fbd68', { seg: 32 })
-  b.ring(x, 0.23, z, 0, 4.4, '#dfe5e2', { seg: 32 })
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * 6.283
-    b.box(x + Math.sin(a) * (r - 9.6), 0.2, z + Math.cos(a) * (r - 9.6), 1.5, 0.05, 4, i & 1 ? '#aab5bd' : '#e6b9cf', { yaw: a, stud: false })
-  }
-  solidPole(x, -0.8, z, r - 0.2, 1)
-}
-
-function gate(b, x, z) {
-  b.box(x, -0.5, z - 3, 40, 25, 8, '#4257a8', { shade: 0.8 })
-  b.box(x, 24, z - 3, 42, 1.4, 9.5, GRASS)
-  b.box(x, 0, z + 1.4, 15, 19, 1.2, '#8d98a8', { shade: 0.75 })
-  b.box(x, 0, z + 2, 12, 17, 0.9, '#c9ad7e', { shade: 0.8 })
-  for (let i = 0; i < 4; i++) b.box(x, 2 + i * 4, z + 2.55, 12.3, 0.8, 0.3, '#a78a5e')
-  b.box(x, 7, z + 2.7, 2.6, 2.6, 0.5, '#e8c46a', { stud: false })
-  b.box(x, 7.5, z + 3, 1.4, 1.4, 0.4, '#7fbd68', { stud: false })
-  solidBox(x, 0, z, 40, 30, 6)
-  for (const side of [-1, 1]) {
-    const px = side * 17
-    const pz = z + 14
-    b.box(px, 0, pz, 5, 1.4, 5, '#9aa4b4')
-    b.box(px, 1.2, pz, 3.4, 17, 3.4, '#a9b3c0', { shade: 0.72 })
-    for (let i = 0; i < 9; i++) b.box(px + (i & 1 ? 1.1 : -1), 2 + i * 1.7, pz + 1.7, 0.9, 1.9, 0.4, '#3f9437', { yaw: 0.1 * (i % 3) })
-    for (let i = 0; i < 5; i++) b.box(px - side * 1.75, 3 + i * 3, pz + (i & 1 ? 0.9 : -0.8), 0.4, 2.2, 0.8, '#4aa53f')
-    b.box(px, 18, pz, 4.6, 1.2, 4.6, '#8d98a8')
-    b.box(px, 19.1, pz, 4, 0.9, 4, '#4aa53f')
-    for (let i = 0; i < 9; i++) {
-      const a = i * 0.7
-      b.box(px + Math.sin(a) * 1.3, 19.8, pz + Math.cos(a) * 1.3, 1.1, 0.7 + (i % 3) * 0.3, 1.1, i % 4 === 3 ? '#ffd6e8' : '#ffffff', { yaw: a, stud: false })
+// Four great daisies with leaves between them, as in a flower press.
+function daisies(b, x, z, r) {
+  for (let k = 0; k < 4; k++) {
+    const a = k * 1.571 + 0.785
+    const cx = x + Math.sin(a) * r * 0.5
+    const cz = z + Math.cos(a) * r * 0.5
+    for (let i = 0; i < 5; i++) {
+      const q = a + (i / 5) * 6.283
+      const petal = (d, w, l, y, c) => b.poly(y, oval(cx + Math.sin(q) * d, cz + Math.cos(q) * d, w, l, q), c, { stud: false })
+      petal(3.1, 1.75, 2.7, 0.262, '#fffdf6')
+      petal(3, 0.95, 1.6, 0.272, '#f6c3e6')
     }
-    solidBox(px, 0, pz, 5, 18, 5)
+    b.ring(cx, 0.285, cz, 0, 1.35, '#f7d02e', { seg: 16 })
+    const l = k * 1.571
+    b.poly(0.258, oval(x + Math.sin(l) * r * 0.66, z + Math.cos(l) * r * 0.66, 1.5, 4.6, l), '#3f9f45', { stud: true })
+    b.poly(0.268, oval(x + Math.sin(l) * r * 0.66, z + Math.cos(l) * r * 0.66, 0.16, 4.2, l), '#2f7f38', { stud: false })
+  }
+  b.ring(x, 0.27, z, 0, 2.4, '#ffe27a', { seg: 20 })
+  b.ring(x, 0.28, z, 0, 1.5, '#f7d02e', { seg: 20 })
+}
+const oval = (x, z, w, l, yaw) => Array.from({ length: 12 }, (_, i) => {
+  const t = (i / 12) * 6.283
+  const px = Math.sin(t) * w
+  const pz = Math.cos(t) * l
+  return [x + px * Math.cos(yaw) + pz * Math.sin(yaw), z - px * Math.sin(yaw) + pz * Math.cos(yaw)]
+})
+
+function vinePillar(b, px, pz, side) {
+  b.box(px, 0, pz, 5, 1.4, 5, '#9aa4b4')
+  b.box(px, 1.2, pz, 3.4, 17, 3.4, '#a9b3c0', { shade: 0.72 })
+  for (const y of [6, 12]) b.box(px, y, pz, 3.9, 0.7, 3.9, '#5f8a72', { bottom: true })
+  for (let i = 0; i < 9; i++) b.box(px + (i & 1 ? 1.1 : -1), 2 + i * 1.7, pz + 1.7, 0.9, 1.9, 0.4, '#3f9437', { yaw: 0.1 * (i % 3) })
+  for (let i = 0; i < 5; i++) b.box(px - side * 1.75, 3 + i * 3, pz + (i & 1 ? 0.9 : -0.8), 0.4, 2.2, 0.8, '#4aa53f')
+  b.box(px, 18, pz, 4.8, 1.2, 4.8, '#8d98a8')
+  b.box(px, 19.1, pz, 4.2, 0.9, 4.2, '#4aa53f')
+  for (let i = 0; i < 9; i++) {
+    const a = i * 0.7
+    b.box(px + Math.sin(a) * 1.4, 19.8, pz + Math.cos(a) * 1.4, 1.2, 0.7 + (i % 3) * 0.35, 1.2, i % 4 === 3 ? '#ffd6e8' : '#ffffff', { yaw: a, stud: false })
   }
 }
 

@@ -5,6 +5,7 @@ export const G = {
   particles: null, numbers: null, batch: null, link: null, preset: null,
   time: 0, // s since boot
   hitStop: 0, // s the action still holds its breath
+  slow: 0, // s of slow motion left (a boss falls)
   paused: false, // an ad is playing
   travelling: false,
   engaged: null, // { x, z, r } the pets fight around, or null

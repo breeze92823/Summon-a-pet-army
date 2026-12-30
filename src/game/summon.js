@@ -1,21 +1,24 @@
 // From defeated to pet: the dark card beside the glowing creature, then the summoning itself.
 import { AdditiveBlending, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, RingGeometry, Vector3 } from 'three'
-import { RARITIES, SIZES, SPECIES } from '../shared/balance.js'
+import { RARITIES, SPECIES } from '../shared/balance.js'
 import { JUICE } from '../config.js'
 import { audio } from '../audio.js'
 import { pushIn, shake } from '../camera.js'
 import { player } from '../player.js'
-import { onKey } from '../input.js'
+import { holdCursor } from '../input.js'
 import { button, esc, h } from '../ui/dom.js'
 import { layout, reservedAreas } from '../ui/layout.js'
-import { portrait } from '../ui/portraits.js'
+import { pic } from '../ui/portraits.js'
+import { fmt, fullName } from '../shared/rules.js'
+import { BOSS_CARD } from '../shared/layout.js'
 import { showNew, toast, ui } from '../ui/hud.js'
 import { G, me } from './ctx.js'
-import { removeWild, wild } from './wildlife.js'
-import { HIT_COLORS } from './combat.js'
+import { addWild, removeWild, wild } from './wildlife.js'
+import { hitColor } from '../creatures/models.js'
 import { Pet } from './pets.js'
 
 const REACH = 13
+const BOSS_REACH = 40 // a beaten boss offers its card from anywhere in the arena
 let card = null // { el, w, until, bar }
 let asked = 0 // time of the last request, so a double tap sends one
 const v = new Vector3()
@@ -23,11 +26,12 @@ const v = new Vector3()
 function makeCard(w) {
   const sp = SPECIES[w.s]
   const r = RARITIES[sp.rarity]
-  const el = h('div', 'card in', `<div class="pic"><img alt="" src="${portrait(w.s)}"></div><div class="info"><h3 class="out">${SIZES[w.z].name} ${esc(sp.name)}</h3><span class="rar out">${r.name}</span><div class="row"></div></div><div class="left"><u></u></div>`)
+  const el = h('div', 'card in', `<div class="pic">${pic(w.s, w.g)}</div><div class="info"><h3 class="out">${esc(fullName(w))}</h3><span class="rar out r-${sp.rarity}">${r.name}</span><div class="row"></div></div><div class="left"><u></u></div>`)
   el.style.setProperty('--r', r.color)
   const row = el.querySelector('.row')
   row.append(button('btn', 'SUMMON', () => ask('summon')), button('btn grey', 'RELEASE', () => ask('release')))
   ui.append(el)
+  holdCursor('card', true)
   audio.ui('open')
   return { el, w, bar: el.querySelector('.left u') }
 }
@@ -37,13 +41,18 @@ function ask(type) {
   audio.ui('click')
   G.link.send(type, { i: card.w.i })
 }
-onKey('KeyE', () => card && ask('summon'))
 
 function closeCard() {
   card?.el.remove()
   card = null
+  holdCursor('card', false)
 }
-export const cardOpen = () => !!card
+// The E key: summons while a card is open. False when there is none.
+export function pressCard() {
+  if (!card) return false
+  ask('summon')
+  return true
+}
 
 export function onDefeated(d) {
   const w = wild.get(d.i)
@@ -55,9 +64,10 @@ export function onDefeated(d) {
   w.angry = false
   w.view.mode = 'defeated'
   w.view.hurt(1.3)
+  if (d.power) G.numbers.show(`+${fmt(d.power)}`, w.x, w.top + 0.9, w.zz, '#ffb19a', 1.05, 1.1)
   audio.play('defeat')
   audio.duck(0.8, 0.5)
-  G.particles.burst(w.x, w.view.height * 0.5, w.zz, ['#f3ffc4', '#ffffff', HIT_COLORS[w.s]], 16, 6)
+  G.particles.burst(w.x, w.view.height * 0.5, w.zz, ['#f3ffc4', '#ffffff', hitColor(w.s)], 16, 6)
 }
 
 // The card belongs to the closest defeated creature in reach.
@@ -67,7 +77,7 @@ function pickCreature() {
   for (const w of wild.values()) {
     if (w.state !== 'defeated' || w.leaving > 0) continue
     const k = Math.hypot(w.x - player.renderPosition.x, w.zz - player.renderPosition.z)
-    if (k < d) {
+    if (k < d || (w.i === BOSS_CARD && k < BOSS_REACH && !best)) {
       d = k
       best = w
     }
@@ -122,6 +132,16 @@ function makeStage() {
 }
 let show = null // { t, x, z, h, w, d, squad }
 
+// A beaten boss, small enough to come along now, waits where it fell.
+export function onCard(d, zone) {
+  setTimeout(() => {
+    if (me.zone !== zone || G.travelling) return
+    addWild(zone, { ...d, secs: d.secs - 2.6 })
+    audio.play('defeat', { pitch: 0.8 })
+    G.particles.burst(d.x, 1, d.zz, ['#f3ffc4', '#ffffff', '#ffe27a'], 24, 7)
+  }, 2600)
+}
+
 export function onSummoned(d, squad) {
   const w = wild.get(d.i)
   closeCard()
@@ -139,7 +159,7 @@ function flash() {
   const s = show
   s.flashed = true
   if (s.w) removeWild(s.w.i, true)
-  const c = HIT_COLORS[s.d.pet.s]
+  const c = hitColor(s.d.pet.s)
   G.particles.burst(s.x, 1, s.z, [c, '#ffffff', '#ffe27a'], 34, 10)
   G.particles.ringDust(s.x, 0.1, s.z, 1.2, '#fffbe0')
   audio.play('summon', { vary: 0 })
@@ -153,8 +173,8 @@ function flash() {
     p.view.yaw = Math.atan2(player.renderPosition.x - s.x, player.renderPosition.z - s.z)
     s.squad.list.push(p)
   } else toast('Army is full: sent to Storage')
-  if (s.d.isNew) {
-    showNew(s.d.pet)
+  if (s.d.isNew || s.d.newSize) {
+    showNew(s.d.pet, s.d.isNew)
     audio.play('isnew', { vary: 0 })
   }
 }
@@ -195,7 +215,7 @@ export function updateSummon(dt) {
       s.w.view.pop = 1 - build * 0.35
       s.w.view.y = build * 0.5
     }
-    for (let i = 0; i < 2; i++) G.particles.gather(s.x, s.h * 0.5 + build * 0.5, s.z, i ? '#f6ffd0' : HIT_COLORS[s.d.pet.s])
+    for (let i = 0; i < 2; i++) G.particles.gather(s.x, s.h * 0.5 + build * 0.5, s.z, i ? '#f6ffd0' : hitColor(s.d.pet.s))
     if (t >= 0.75) flash()
   } else if (t > 1.4) finishShow()
 }
@@ -207,7 +227,7 @@ export function onReleased(d) {
     w.asked = true
     removeWild(d.i)
     G.particles.coins(w.x, 1.4, w.zz, 5)
-    G.numbers.show(`+$${Math.round(d.coins)}`, w.x, 2, w.zz, '#ffd84a', 1)
+    G.numbers.show(`+$${fmt(d.coins)}`, w.x, 2, w.zz, '#ffd84a', 1)
   }
   audio.play('release')
   audio.play('coin', { gap: 0 })

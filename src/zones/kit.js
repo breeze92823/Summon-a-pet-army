@@ -1,5 +1,7 @@
 // Scenery shared by the zones: checkered ground, stepped cliffs, trees, bushes, rocks, flowers,
 // portal pads. Everything goes into a Builder (merged), with colliders registered alongside.
+import { zoneById } from '../shared/balance.js'
+import { WILD } from '../shared/layout.js'
 import { STUD, TILE } from '../config.js'
 import { Vox, meshVox } from '../gfx/voxel.js'
 import { solidBox, solidPole } from '../physics.js'
@@ -57,6 +59,38 @@ export function cliffLine(b, rand, x0, z0, x1, z1, out, { colors, cap, terraces 
     }
   }
   if (solid) solidBox((x0 + x1) / 2 + ox * 3, 0, (z0 + z1) / 2 + oz * 3, len + 2, 30, 6, out)
+}
+
+// Both sides of a valley: `west` is the western edge from the arrival point to the gate as [x, z]
+// points (x < 0); the eastern side mirrors it, unless `east` gives its own.
+export function valleyWalls(b, rand, wall, west, east = west.map(([x, z]) => [-x, z])) {
+  for (const [side, line] of [[-1, west], [1, east]]) {
+    for (let i = 0; i < line.length - 1; i++) {
+      const [ax, az] = line[i]
+      const [bx, bz] = line[i + 1]
+      let out = Math.atan2(az - bz, bx - ax)
+      if (Math.sin(out) * side < 0) out += Math.PI
+      cliffLine(b, rand, ax, az, bx, bz, out, wall)
+    }
+  }
+  cliffLine(b, rand, west[0][0] - 2, west[0][1], east[0][0] + 2, east[0][1], 0, { ...wall, terraces: 2 })
+}
+// True where scenery may stand: off the path, the creatures' homes, landmarks, pads and treasure.
+export function freeSpot(zone, x, z, r = 2) {
+  const L = WILD[zone]
+  const near = (px, pz, d) => Math.hypot(px - x, pz - z) < d + r
+  if (Math.abs(x) < 4 + r && z > L.boss.z) return false
+  if (near(L.boss.x, L.boss.z, L.boss.r + 3) || near(L.home.x, L.home.z, 5) || near(L.back.x, L.back.z, 5) || near(L.spawn.x, L.spawn.z, 6)) return false
+  if (Math.abs(x) < 24 && z < L.boss.z + L.boss.r + 8 && z > L.boss.z) return false // the pillars
+  return !L.spawns.some(([a, c]) => near(a, c, 3)) && !L.places.some((p) => near(p.x, p.z, p.r)) && !L.treasure.some(([a, c]) => near(a, c, 1.6))
+}
+// Calls place(x, z, i) at up to n random free spots between the walls.
+export function scatter(zone, rand, n, r, place, { x = 44, z0 = -58, z1 = 60 } = {}) {
+  for (let i = 0, tries = 0; i < n && tries < n * 14; tries++) {
+    const px = (rand() * 2 - 1) * x
+    const pz = z0 + rand() * (z1 - z0)
+    if (freeSpot(zone, px, pz, r)) place(px, pz, i++)
+  }
 }
 
 // --- Plants ---------------------------------------------------------------------
@@ -169,12 +203,12 @@ export function reed(b, x, z, rand) {
 }
 
 // --- Portal pads -----------------------------------------------------------------
-// The stone disc every zone pad stands on, with its own symbol and two pillars. `tone` colours it;
-// locked pads pass a grey.
+// The stone disc every zone pad stands on, with its own symbol and two pillars. Locked ones are grey.
 export function pad(b, x, z, yaw, r, zone, open) {
+  const color = zoneById(zone)?.color ?? '#8fa0c8'
   const stone = open ? '#dfe9df' : '#8f9dbf'
   const dark = open ? '#a9b8ad' : '#7987ab'
-  const rim = open ? { meadow: '#4fae45', canyon: '#e0a13a' }[zone] ?? '#8fa0c8' : '#7c8aae'
+  const rim = open ? color : '#7c8aae'
   b.at(x, 0, z, yaw, () => {
     b.cyl(0, 0, 0, r, r * 0.97, 0.28, rim, { seg: 28, top: rim })
     b.ring(0, 0.29, 0, 0, r * 0.86, stone, { seg: 28 })
@@ -188,55 +222,87 @@ export function pad(b, x, z, yaw, r, zone, open) {
   })
 }
 
+// Flat pictures on the pads, made of tiles.
 function symbol(b, zone, r, open) {
   const c = (css) => (open ? css : '#6f7da3')
-  if (zone === 'meadow') {
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * 6.283
-      b.box(Math.sin(a) * r * 0.6, 0.29, Math.cos(a) * r * 0.6, r * 0.42, 0.08, r * 0.8, c('#ffffff'), { yaw: a, stud: false })
-      b.box(Math.sin(a + 0.52) * r * 0.5, 0.28, Math.cos(a + 0.52) * r * 0.5, r * 0.24, 0.06, r * 0.5, c('#ffd3e8'), { yaw: a + 0.52, stud: false })
-    }
-    b.cyl(0, 0.3, 0, r * 0.28, r * 0.22, 0.16, c('#f7d02e'), { seg: 12 })
-  } else if (zone === 'canyon') {
-    b.cyl(0, 0.28, 0, r * 0.42, r * 0.38, 0.1, c('#ffb53a'), { seg: 16 })
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * 6.283
-      b.box(Math.sin(a) * r * 0.75, 0.28, Math.cos(a) * r * 0.75, 0.16, 0.07, r * 0.42, c('#e8862e'), { yaw: a, stud: false })
-    }
-  } else if (zone === 'peaks') {
-    for (const [dx, s] of [[-0.35, 0.7], [0.3, 1]]) for (let i = 0; i < 4; i++) b.box(dx * r, 0.28, (0.5 - i * 0.28 * s) * r, (0.9 - i * 0.22) * r * s, 0.07, 0.24 * r, '#6f7da3', { stud: false })
-  } else if (zone === 'hollow') {
-    for (let i = 0; i < 9; i++) b.box(Math.sin(i * 0.5) * r * 0.62, 0.28, Math.cos(i * 0.5) * r * 0.62, 0.3 * r, 0.07, 0.3 * r, '#6f7da3', { yaw: i * 0.5, stud: false })
-  } else if (zone === 'ocean') {
-    for (let k = -1; k < 2; k++) for (let i = -2; i < 3; i++) b.box(i * r * 0.3, 0.28, k * r * 0.42 + (i & 1 ? 0.12 : -0.12) * r, r * 0.3, 0.07, r * 0.14, '#6f7da3', { stud: false })
-  } else if (zone === 'sanctum' || zone === 'godfall') {
-    for (let i = 0; i < 5; i++) b.box(Math.sin(i * 1.257) * r * 0.45, 0.28, Math.cos(i * 1.257) * r * 0.45, r * 0.2, 0.07, r * 0.85, '#6f7da3', { yaw: i * 1.257 + (zone === 'godfall' ? 0.5 : 0), stud: false })
-  } else {
-    b.ring(0, 0.31, 0, r * 0.35, r * 0.5, '#6f7da3', { seg: 14, from: -0.6, to: 3.6 })
-    b.box(0, 0.28, r * 0.45, r * 0.2, 0.07, r * 0.2, '#6f7da3', { stud: false })
+  const tile = (x, z, w, d, css, yaw = 0, y = 0.28) => b.box(x * r, y, z * r, w * r, 0.07, d * r, c(css), { yaw, stud: false })
+  const round = (n, d, w, l, css, turn = 0, y) => {
+    for (let i = 0; i < n; i++) tile(Math.sin((i / n) * 6.283 + turn) * d, Math.cos((i / n) * 6.283 + turn) * d, w, l, css, (i / n) * 6.283 + turn, y)
+  }
+  const disc = (x, z, k, css, y = 0.29) => b.cyl(x * r, y, z * r, k * r, k * r * 0.94, 0.1, c(css), { seg: 14 })
+  switch (zone) {
+    case 'meadow':
+      round(6, 0.5, 0.24, 0.5, '#ffd3e8', 0.52)
+      round(6, 0.6, 0.42, 0.8, '#ffffff')
+      disc(0, 0, 0.28, '#f7d02e', 0.3)
+      break
+    case 'canyon':
+      disc(0, 0, 0.42, '#ffb53a')
+      round(12, 0.75, 0.12, 0.42, '#e8862e')
+      break
+    case 'peaks':
+      for (const [dx, s] of [[-0.4, 0.75], [0.3, 1.1]]) for (let i = 0; i < 4; i++) tile(dx, 0.55 - i * 0.28 * s, (0.95 - i * 0.23) * s, 0.27 * s, i > 2 ? '#ffffff' : '#7a94c4')
+      break
+    case 'hollow':
+      tile(0, 0.45, 0.34, 0.7, '#fff3dc')
+      for (let i = 0; i < 4; i++) tile(0, 0.1 - i * 0.2, 1.5 - i * i * 0.13, 0.22, '#c04ae0')
+      for (const [x, z] of [[-0.4, -0.05], [0.3, -0.2], [0, -0.42]]) tile(x, z, 0.2, 0.2, '#ffffff', 0, 0.31)
+      break
+    case 'ocean':
+      for (let k = -1; k < 2; k++) for (let i = -2; i < 3; i++) tile(i * 0.3, k * 0.42 + (i & 1 ? 0.12 : -0.12), 0.32, 0.17, k ? '#58c8f0' : '#ffffff')
+      break
+    case 'volcano':
+      for (let i = 0; i < 4; i++) tile(0, 0.6 - i * 0.28, 1.6 - i * 0.36, 0.3, '#6b4a42')
+      tile(0, 0.15, 0.24, 0.8, '#ff6a2a', 0, 0.31)
+      for (const [x, z] of [[0, -0.62], [-0.32, -0.55], [0.32, -0.55]]) tile(x, z, 0.22, 0.26, '#ffb03c')
+      break
+    case 'jungle': // a three-toed footprint
+      tile(0, 0.3, 0.7, 0.62, '#2f8a48')
+      for (const [x, y] of [[-0.5, 0.45], [0, 0], [0.5, -0.45]]) tile(x, -0.35, 0.26, 0.72, '#2f8a48', y)
+      for (const [x, z] of [[-0.68, -0.74], [0, -0.84], [0.68, -0.74]]) tile(x, z, 0.16, 0.18, '#fff3dc')
+      break
+    case 'isles':
+      for (const [x, z, k] of [[-0.42, 0.3, 0.34], [0, 0.18, 0.44], [0.45, 0.32, 0.32]]) disc(x, z, k, '#ffffff')
+      for (let i = 0; i < 7; i++) tile(Math.sin(-1.4 + i * 0.467) * 0.75, 0.1 - Math.cos(-1.4 + i * 0.467) * 0.75, 0.32, 0.2, ['#ff6b6b', '#ff9b4a', '#ffd84a', '#6be88a', '#5ac8ff', '#7a8aff', '#c07aff'][i], 1.4 - i * 0.467)
+      break
+    case 'sanctum':
+      for (let i = 0; i < 9; i++) tile(Math.sin(0.5 + i * 0.52) * 0.62, Math.cos(0.5 + i * 0.52) * 0.62, 0.2 + Math.sin((i / 8) * 3.14) * 0.24, 0.36, '#ffe9a0', 0.5 + i * 0.52)
+      for (const [x, z] of [[0.15, -0.1], [-0.25, 0.2]]) tile(x, z, 0.16, 0.16, '#ffffff', 0.78)
+      break
+    default: // Godfall: a broken crown
+      tile(0, 0.45, 1.4, 0.3, '#e0a020')
+      for (const [x, h] of [[-0.55, 0.6], [0, 0.85], [0.55, 0.5]]) {
+        tile(x, 0.3 - h / 2, 0.26, h, '#ffc53a', x * 0.2)
+        tile(x, 0.25 - h, 0.2, 0.2, '#e23b6a', 0.78)
+      }
   }
 }
 
 function pillar(b, zone, x, z, open) {
-  const stone = open ? '#aab6ae' : '#7f8cb0'
+  const z0 = zoneById(zone)
+  const g = '#7f8cb0'
+  const c = (css) => (open ? css : g)
   if (zone === 'canyon') {
-    for (let i = 0; i < 4; i++) b.box(x, i * 0.9, z, 1 - i * 0.2, 0.95, 1 - i * 0.2, open ? (i & 1 ? '#c8743a' : '#dc9450') : stone, { stud: false })
-    b.box(x, 3.6, z, 0.25, 0.6, 0.25, open ? '#ffcf5a' : stone, { stud: false, glow: open })
+    for (let i = 0; i < 4; i++) b.box(x, i * 0.9, z, 1 - i * 0.2, 0.95, 1 - i * 0.2, c(i & 1 ? '#c8743a' : '#dc9450'), { stud: false })
+    b.box(x, 3.6, z, 0.25, 0.6, 0.25, c('#ffcf5a'), { stud: false, glow: open })
     return
   }
-  b.cyl(x, 0.2, z, 0.62, 0.5, 0.4, stone, { seg: 8 })
-  b.cyl(x, 0.5, z, 0.42, 0.42, 2.4, stone, { seg: 8 })
+  b.cyl(x, 0.2, z, 0.62, 0.5, 0.4, c('#aab6ae'), { seg: 8 })
+  b.cyl(x, 0.5, z, 0.42, 0.42, 2.4, c('#aab6ae'), { seg: 8 })
+  if (open) for (let i = 0; i < 6; i++) b.box(x + Math.sin(i * 1.9) * 0.38, 0.6 + i * 0.38, z + Math.cos(i * 1.9) * 0.38, 0.4, 0.3, 0.3, z0.color, { yaw: i, stud: false })
   if (zone === 'meadow') {
-    if (open) for (let i = 0; i < 6; i++) b.box(x + Math.sin(i * 1.9) * 0.38, 0.6 + i * 0.38, z + Math.cos(i * 1.9) * 0.38, 0.4, 0.3, 0.3, '#4fae45', { yaw: i, stud: false })
-    b.box(x, 2.8, z, 1.1, 0.5, 1.1, open ? '#4fae45' : stone, { stud: false })
-    b.box(x, 3.2, z, 0.7, 0.35, 0.7, open ? '#63c453' : stone, { stud: false })
-    if (open) for (const [dx, dz, c] of [[0.4, 0.35, '#ffb9dc'], [-0.4, 0.2, '#ffffff'], [0.1, -0.45, '#ffb9dc']]) b.box(x + dx, 3.2, z + dz, 0.25, 0.25, 0.25, c, { stud: false })
-  } else if (zone === 'sanctum' || zone === 'godfall') {
-    b.box(x, 2.8, z, 0.9, 0.3, 0.9, stone, { stud: false })
-    b.box(x, 3.1, z, 0.35, 1, 0.35, stone, { stud: false, rz: 0.3 })
+    b.box(x, 2.8, z, 1.1, 0.5, 1.1, c('#4fae45'), { stud: false })
+    b.box(x, 3.2, z, 0.7, 0.35, 0.7, c('#63c453'), { stud: false })
+    if (open) for (const [dx, dz, k] of [[0.4, 0.35, '#ffb9dc'], [-0.4, 0.2, '#ffffff'], [0.1, -0.45, '#ffb9dc']]) b.box(x + dx, 3.2, z + dz, 0.25, 0.25, 0.25, k, { stud: false })
+  } else if (zone === 'hollow') {
+    b.box(x, 2.8, z, 1.3, 0.4, 1.3, c('#b04ae0'), { stud: false, bottom: true })
+    b.box(x, 3.2, z, 0.8, 0.35, 0.8, c('#d07af5'), { stud: false })
+  } else if (zone === 'volcano') {
+    b.cyl(x, 2.8, z, 0.7, 0.35, 0.9, c('#5a4540'), { seg: 6 })
+    b.box(x, 3.65, z, 0.4, 0.3, 0.4, c('#ff7a2a'), { stud: false, glow: open })
   } else {
-    b.box(x, 2.8, z, 1, 0.35, 1, stone, { stud: false })
-    b.cyl(x, 3.1, z, 0.35, 0.05, 0.8, stone, { seg: 5 })
+    b.box(x, 2.8, z, 1, 0.35, 1, c('#8d98a8'), { stud: false })
+    b.cyl(x, 3.1, z, 0.35, 0.05, 0.9, c(z0.color), { seg: 5, glow: open })
   }
 }
 

@@ -2,10 +2,10 @@
 // always knows a goal, wherever the player has wandered.
 import { TUTORIAL } from '../shared/balance.js'
 import { PLOT, WILD, padOf, plotToWorld } from '../shared/layout.js'
-import { setBossBar, setTutorial } from '../ui/hud.js'
+import { setTutorial } from '../ui/hud.js'
 import { player } from '../player.js'
 import { G, me } from './ctx.js'
-import { boss } from './boss.js'
+import { goalSpot } from './goals.js'
 import { updateGuide } from './guide.js'
 import { wild } from './wildlife.js'
 
@@ -34,11 +34,9 @@ function nearestAlive() {
 
 export function updateTutorial() {
   const step = me.p?.tut ?? TUTORIAL.done
-  const fighting = boss?.state === 'fight' && Math.hypot(player.renderPosition.x - boss.x, player.renderPosition.z - boss.z) < 45
-  setBossBar(fighting ? boss : null)
   if (step >= TUTORIAL.done || me.down) {
     setTutorial('')
-    updateGuide(null)
+    updateGuide(goalSpot())
     return
   }
   let s = TUTORIAL.steps[step]

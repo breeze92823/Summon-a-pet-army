@@ -5,7 +5,7 @@
 //  - a cap on voices overall and per sound, short cooldowns and slight pitch changes, so rapid
 //    punching or six drummers never pile up
 const RATE = 32000
-const MAX_VOICES = 22
+const MAX_VOICES = 24
 const PER_SOUND = 3
 const TAU = Math.PI * 2
 
@@ -60,13 +60,50 @@ const SOUNDS = {
   roar: { v: 0.8, l: [[Q, 92, 58, 0.34, 0.05, 0.8], [Q, 97, 61, 0.3, 0.05, 0.8], [N, 0, 0, 0.4, 0.08, 0.7, 0, 1, 0.09]] },
   victory: { v: 0.85, l: [[T, 523, 523, 0.3, 0.004, 0.18], [T, 523, 523, 0.3, 0.004, 0.18, 0.16], [T, 523, 523, 0.3, 0.004, 0.18, 0.28], [T, 698, 698, 0.36, 0.004, 0.5, 0.4], [T, 880, 880, 0.3, 0.004, 0.5, 0.4], [T, 784, 784, 0.32, 0.004, 0.2, 0.75], [T, 1047, 1047, 0.4, 0.004, 1.1, 0.92], [T, 1319, 1319, 0.3, 0.004, 1.1, 0.92], [S, 262, 262, 0.4, 0.004, 1, 0.92]] },
   down: { v: 0.7, l: [[T, 440, 220, 0.4, 0.01, 0.4], [T, 349, 175, 0.4, 0.01, 0.5, 0.2], [T, 262, 98, 0.45, 0.01, 0.9, 0.42]] },
+  // Attacks of creatures and pets
+  biteb: { v: 0.42, l: [[N, 0, 0, 0.6, 0.001, 0.06, 0, 1, 0.38], [T, 430, 160, 0.5, 0.001, 0.09]] },
+  punch1b: { v: 0.75, l: [[S, 185, 52, 0.95, 0.001, 0.12], [N, 0, 0, 0.6, 0.001, 0.045, 0, 1, 0.28], [T, 380, 130, 0.16, 0.001, 0.05]] },
+  punch2b: { v: 0.75, l: [[S, 265, 78, 0.85, 0.001, 0.09], [N, 0, 0, 0.55, 0.001, 0.055, 0, 1, 0.4], [Q, 300, 140, 0.1, 0.001, 0.05]] },
+  pew: { v: 0.34, l: [[T, 1300, 420, 0.6, 0.002, 0.13], [S, 2100, 700, 0.25, 0.002, 0.1]] },
+  spit: { v: 0.4, l: [[S, 320, 620, 0.6, 0.01, 0.09], [N, 0, 0, 0.35, 0.002, 0.07, 0.02, 1, 0.22]] },
+  zap: { v: 0.32, l: [[Q, 1500, 180, 0.3, 0.001, 0.11], [N, 0, 0, 0.5, 0.001, 0.08, 0, 1, 0.9], [Q, 90, 60, 0.2, 0.001, 0.1]] },
+  slash: { v: 0.34, l: [[N, 0, 0, 0.8, 0.012, 0.09, 0, 1, 0.6], [T, 1700, 800, 0.18, 0.004, 0.08]] },
+  stomp: { v: 0.62, l: [[S, 130, 38, 1, 0.001, 0.2], [N, 0, 0, 0.5, 0.001, 0.1, 0, 1, 0.14]] },
+  whirl: { v: 0.32, l: [[N, 0, 0, 0.7, 0.06, 0.16, 0, 1, 0.3], [T, 500, 900, 0.2, 0.05, 0.14]] },
+  // Bosses and the door
+  warn2: { v: 0.7, l: [[Q, 82, 88, 0.24, 0.05, 0.5], [T, 330, 392, 0.34, 0.05, 0.24], [T, 392, 466, 0.34, 0.03, 0.4, 0.2], [N, 0, 0, 0.2, 0.2, 0.4, 0, 1, 0.12]] },
+  zapbig: { v: 0.95, l: [[N, 0, 0, 1, 0.001, 0.25, 0, 1, 0.8], [S, 120, 30, 0.9, 0.001, 0.5], [Q, 1900, 120, 0.22, 0.001, 0.2], [N, 0, 0, 0.4, 0.05, 0.7, 0.08, 1, 0.08]] },
+  lockbreak: { v: 0.8, l: [[Q, 880, 300, 0.24, 0.001, 0.1], [N, 0, 0, 0.9, 0.001, 0.14, 0, 1, 0.8], [T, 2400, 1500, 0.3, 0.001, 0.3, 0.05], [T, 1800, 1200, 0.25, 0.001, 0.3, 0.14]] },
+  door: { v: 1, l: [[N, 0, 0, 1, 0.3, 1.9, 0, 1, 0.05], [S, 58, 40, 0.8, 0.2, 2, 0], [Q, 46, 38, 0.2, 0.2, 1.8, 0], [T, 523, 523, 0.24, 0.02, 0.7, 1.9], [T, 784, 784, 0.24, 0.02, 0.8, 2.05], [T, 1047, 1047, 0.28, 0.02, 1.2, 2.2]] },
+  // Rewards, from small to large
+  chest: { v: 0.4, l: [[T, 880, 1100, 0.4, 0.004, 0.12], [T, 1320, 1650, 0.4, 0.004, 0.2, 0.1]] },
+  chestopen: { v: 0.75, l: [[N, 0, 0, 0.4, 0.002, 0.08, 0, 1, 0.3], [T, 523, 523, 0.3, 0.003, 0.14, 0.06], [T, 659, 659, 0.3, 0.003, 0.14, 0.13], [T, 784, 784, 0.3, 0.003, 0.14, 0.2], [T, 1047, 1047, 0.36, 0.003, 0.5, 0.27], [S, 2637, 2637, 0.14, 0.003, 0.4, 0.3]] },
+  discover: { v: 0.6, l: [[T, 587, 587, 0.34, 0.01, 0.3], [T, 880, 880, 0.34, 0.01, 0.4, 0.16], [T, 1175, 1175, 0.36, 0.01, 0.8, 0.32], [S, 587, 587, 0.2, 0.05, 1, 0.1]] },
+  quest: { v: 0.62, l: [[T, 659, 659, 0.34, 0.004, 0.14], [T, 831, 831, 0.34, 0.004, 0.14, 0.1], [T, 988, 988, 0.38, 0.004, 0.5, 0.2], [S, 1976, 1976, 0.12, 0.004, 0.4, 0.2]] },
+  levelup: { v: 0.36, l: [[T, 784, 1175, 0.5, 0.01, 0.12], [T, 1175, 1568, 0.45, 0.01, 0.22, 0.09]] },
   chirp: { v: 0.11, l: [[S, 2600, 3400, 0.6, 0.01, 0.06], [S, 3100, 2500, 0.6, 0.01, 0.07, 0.11], [S, 2800, 3600, 0.5, 0.01, 0.06, 0.24]] },
+  // Sounds of the worlds, played now and then
+  wind: { v: 0.12, l: [[N, 0, 0, 0.9, 0.9, 1.2, 0, 1, 0.045]] },
+  drip: { v: 0.1, l: [[S, 1300, 2300, 0.6, 0.002, 0.07], [S, 1100, 1900, 0.4, 0.002, 0.08, 0.16]] },
+  bubble: { v: 0.12, l: [[S, 340, 820, 0.6, 0.01, 0.08], [S, 420, 980, 0.5, 0.01, 0.08, 0.12], [S, 500, 1200, 0.4, 0.01, 0.07, 0.21]] },
+  rumble: { v: 0.2, l: [[N, 0, 0, 1, 0.5, 1, 0, 1, 0.03], [S, 48, 38, 0.5, 0.4, 0.9]] },
+  parrot: { v: 0.1, l: [[Q, 1100, 1600, 0.3, 0.01, 0.1], [Q, 1500, 900, 0.3, 0.01, 0.16, 0.14]] },
+  chime: { v: 0.09, l: [[S, 1568, 1568, 0.5, 0.004, 1.1], [S, 2093, 2093, 0.35, 0.004, 1, 0.22], [S, 2637, 2637, 0.25, 0.004, 0.9, 0.5]] },
+  choir: { v: 0.1, l: [[T, 523, 523, 0.4, 0.5, 1.2], [T, 659, 659, 0.35, 0.6, 1.2], [T, 784, 784, 0.35, 0.7, 1.2]] },
   cricket: { v: 0.05, l: [[S, 4300, 4300, 0.6, 0.004, 0.03], [S, 4300, 4300, 0.6, 0.004, 0.03, 0.05], [S, 4300, 4300, 0.6, 0.004, 0.03, 0.1]] },
 }
-// One pair of voices per drum level: skin pitch, body length, brightness.
-const DRUM_VOICES = [[150, 0.22, 0.16], [112, 0.32, 0.12], [170, 0.5, 0.34], [330, 0.7, 0.5], [92, 0.55, 0.22], [70, 0.8, 0.4]]
-DRUM_VOICES.forEach(([f, d, b], i) => {
-  const ring = i === 2 ? [[T, f * 4.1, f * 4.05, 0.16, 0.002, 0.5]] : i === 3 ? [[S, f * 4, f * 4, 0.3, 0.002, 0.7], [S, f * 6, f * 6, 0.14, 0.002, 0.6]] : i === 5 ? [[Q, f * 3, f, 0.12, 0.002, 0.3]] : []
+// Every boss has its own voice: two growling tones, how long, how rough, and something on top.
+const ROARS = {
+  meadow: [92, 54, 0.9, 0.09], canyon: [150, 88, 0.6, 0.3, [Q, 900, 500, 0.08, 0.02, 0.5, 0.1]], peaks: [120, 62, 1.1, 0.12, [S, 340, 180, 0.3, 0.1, 0.8]],
+  hollow: [78, 104, 1, 0.05, [T, 620, 380, 0.22, 0.1, 0.9]], ocean: [66, 44, 1.4, 0.05, [S, 260, 620, 0.35, 0.3, 0.9, 0.2]], volcano: [70, 40, 1.2, 0.16, [N, 0, 0, 0.5, 0.3, 1, 0.1, 1, 0.5]],
+  jungle: [130, 52, 1.2, 0.2, [T, 420, 150, 0.4, 0.05, 0.9]], isles: [240, 130, 0.9, 0.35, [T, 1500, 760, 0.3, 0.04, 0.8]], sanctum: [104, 78, 1.3, 0.08, [S, 830, 622, 0.24, 0.2, 1.2]], godfall: [58, 55, 1.6, 0.06, [T, 349, 349, 0.24, 0.2, 1.4], [T, 415, 415, 0.24, 0.2, 1.4]],
+}
+for (const [zone, [a, b, len, rough, ...top]] of Object.entries(ROARS)) SOUNDS[`roar_${zone}`] = { v: 0.85, l: [[Q, a, b, 0.32, 0.05, len], [Q, a * 1.05, b * 1.04, 0.28, 0.05, len], [N, 0, 0, 0.42, 0.08, len * 0.9, 0, 1, rough], ...top] }
+
+// One voice per drum, cycling with new pitches: skin pitch, body length, brightness, ring.
+const DRUM_VOICES = [[150, 0.22, 0.16], [112, 0.32, 0.12], [170, 0.5, 0.34, 1], [92, 0.4, 0.3, 1], [210, 0.45, 0.5, 2], [330, 0.7, 0.5, 2], [84, 0.6, 0.1], [128, 0.55, 0.26, 2], [98, 0.42, 0.2, 1], [240, 0.6, 0.4, 2], [70, 0.8, 0.4, 3], [62, 0.95, 0.3, 3]]
+DRUM_VOICES.forEach(([f, d, b, kind], i) => {
+  const ring = kind === 1 ? [[T, f * 4.1, f * 4.05, 0.16, 0.002, 0.5]] : kind === 2 ? [[S, f * 4, f * 4, 0.28, 0.002, 0.7], [S, f * 6, f * 6, 0.12, 0.002, 0.6]] : kind === 3 ? [[Q, f * 3, f, 0.12, 0.002, 0.3], [S, f * 8, f * 8, 0.1, 0.002, 0.5]] : []
   SOUNDS[`drum${i}`] = { v: 0.85, l: [[S, f * 1.7, f * 0.62, 1, 0.001, d], [N, 0, 0, 0.42, 0.001, 0.035, 0, 1, b], [T, f * 2.4, f * 1.4, 0.22, 0.001, d * 0.4], ...ring] }
 })
 
@@ -130,12 +167,62 @@ const TRACKS = {
     chords: ['F3 A4 C5 E5', 'D3 F4 A4 C5', 'Bb2 F4 Bb4 D5', 'C3 E4 G4 Bb4', 'F3 A4 C5 E5', 'A2 E4 G4 C5', 'Bb2 F4 Bb4 D5', 'C3 E4 G4 Bb4'],
     melody: ['C6 - - . A5 . . .', 'F5 - - . . . G5 .', 'A5 - Bb5 - D6 . . .', 'C6 - - - . . . .', 'E6 - - . C6 . . .', 'G5 - - . . . A5 .', 'Bb5 . A5 . F5 . D5 .', 'G5 - - - . . . .'],
   },
-  boss: {
-    bpm: 144, lead: 'brass', gain: 0.5, drums: 'war',
-    chords: ['A2 A3 C4 E4', 'A2 A3 C4 E4', 'F2 A3 C4 F4', 'G2 B3 D4 G4', 'A2 A3 C4 E4', 'D3 A3 D4 F4', 'E2 B3 E4 G4', 'E2 Ab3 B3 E4'],
-    melody: ['A4 . A4 C5 . A4 E5 .', 'D5 . C5 . A4 . . .', 'F5 . F5 E5 . C5 A4 .', 'B4 . D5 . G5 - - .', 'A5 . G5 E5 . C5 A4 .', 'D5 . F5 . A5 - G5 F5', 'E5 . E5 . G5 . B5 .', 'Ab5 - - - E5 . . .'],
+  peaks: {
+    bpm: 88, lead: 'bell', gain: 0.5, drums: 'soft',
+    chords: ['D3 F#4 A4 D5', 'A2 E4 A4 C#5', 'B2 F#4 B4 D5', 'G2 D4 G4 B4', 'D3 F#4 A4 D5', 'F#2 F#4 A4 C#5', 'G2 D4 G4 B4', 'A2 E4 A4 C#5'],
+    melody: ['F#5 - . A5 - . D6 .', 'C#6 - - . A5 . . .', 'B5 - . D6 - . F#6 .', 'E6 - D6 - B5 . . .', 'A5 - . D6 . C#6 A5 .', 'F#5 - - . . . A5 .', 'B5 . A5 . G5 . E5 .', 'A5 - - - . . . .', 'D6 . . A5 . . F#5 .', 'E5 . A5 . C#6 - - .', 'D6 - . B5 - . F#5 .', 'G5 - - . . . B5 .', 'A5 . F#5 . D5 . F#5 .', 'A5 - C#6 - F#6 - - .', 'E6 . D6 . B5 . G5 .', 'E5 - - - . . . .'],
+  },
+  hollow: {
+    bpm: 82, lead: 'pluck', gain: 0.5, drums: 'shaker',
+    chords: ['E3 G4 B4 E5', 'C3 G4 C5 E5', 'A2 E4 A4 C5', 'B2 F#4 B4 D5', 'E3 G4 B4 E5', 'G2 D4 G4 B4', 'F2 C4 F4 A4', 'B2 F#4 A4 B4'],
+    melody: ['E5 . . G5 . . B5 .', 'C6 - B5 . G5 . . .', 'A5 . . C6 . . E6 .', 'D6 - - . B5 . . .', 'E5 . B5 . G5 . E5 .', 'D5 . G5 . B5 - - .', 'A5 . F5 . C5 . F5 .', 'F#5 - - - . . . .', 'B5 . . E6 . . D6 .', 'G5 - . E5 - . C5 .', 'E5 . A5 . C6 . B5 .', 'B5 - F#5 - D5 . . .', 'G5 . . B5 . . E6 .', 'D6 . B5 . G5 . D5 .', 'C5 . F5 . A5 . C6 .', 'B5 - - - . . . .'],
+  },
+  ocean: {
+    bpm: 90, lead: 'flute', gain: 0.5, drums: 'soft', pads: true,
+    chords: ['F3 A4 C5 E5', 'A2 E4 G4 C5', 'Bb2 F4 A4 D5', 'C3 G4 Bb4 E5', 'D3 F4 A4 C5', 'A2 E4 G4 C5', 'Bb2 D4 F4 A4', 'C3 E4 G4 Bb4'],
+    melody: ['A5 - - G5 - - E5 .', 'C5 - - - . . E5 .', 'F5 - - A5 - - D6 .', 'C6 - - Bb5 - . G5 .', 'A5 - F5 - D5 - . .', 'E5 - G5 - C6 - - .', 'Bb5 - A5 - F5 - D5 .', 'E5 - - - . . . .', 'C6 - - A5 - - F5 .', 'G5 - - - E5 . . .', 'D5 - F5 - A5 - C6 .', 'Bb5 - - - G5 . . .', 'F5 - A5 - D6 - C6 .', 'A5 - - G5 - - E5 .', 'F5 - D5 - Bb4 - D5 .', 'C5 - - - . . . .'],
+  },
+  volcano: {
+    bpm: 118, lead: 'brass', gain: 0.4, drums: 'war',
+    chords: ['D3 F4 A4 D5', 'D3 F4 A4 D5', 'Bb2 F4 Bb4 D5', 'C3 E4 G4 C5', 'D3 F4 A4 D5', 'G2 D4 G4 Bb4', 'A2 E4 A4 C#5', 'A2 E4 G4 C#5'],
+    melody: ['D5 . . D5 F5 . A5 .', 'G5 . F5 . D5 . . .', 'D5 . F5 . Bb5 - A5 .', 'G5 - E5 - C5 . . .', 'A5 . . A5 D6 . C6 .', 'Bb5 . G5 . D5 . . .', 'E5 . A5 . C#6 - - .', 'A5 - - - . . . .', 'F5 . D5 . F5 . A5 .', 'D6 - . C6 A5 . F5 .', 'Bb5 . . D6 . . F5 .', 'E5 . G5 . C6 - - .', 'D6 . A5 . F5 . D5 .', 'G5 . Bb5 . D6 . Bb5 .', 'A5 . G5 . E5 . C#5 .', 'D5 - - - . . . .'],
+  },
+  jungle: {
+    bpm: 112, lead: 'pluck', gain: 0.46, drums: 'shaker',
+    chords: ['A2 E4 A4 C5', 'A2 E4 A4 C5', 'G2 D4 G4 B4', 'D3 D4 F#4 A4', 'F2 C4 F4 A4', 'C3 E4 G4 C5', 'D3 D4 F4 A4', 'E3 E4 G4 B4'],
+    melody: ['A5 . C6 A5 . G5 E5 .', 'G5 . A5 . . . E5 .', 'D5 . G5 . B5 A5 G5 .', 'A5 - F#5 . D5 . . .', 'C6 . A5 . F5 . A5 .', 'G5 . E5 . C5 . E5 .', 'F5 . A5 D6 . C6 A5 .', 'B5 - - . G5 . E5 .', 'E5 . A5 . C6 . E6 .', 'D6 C6 A5 . G5 . . .', 'B5 . . G5 . . D5 .', 'F#5 . A5 . D6 - - .', 'C6 . . A5 C6 . F5 .', 'E5 . G5 . C6 . G5 .', 'A5 . F5 . D5 . F5 .', 'E5 - - - . . . .'],
+  },
+  isles: {
+    bpm: 122, lead: 'flute', gain: 0.48, drums: 'march',
+    chords: ['C3 E4 G4 C5', 'D3 D4 F#4 A4', 'F2 C4 F4 A4', 'C3 E4 G4 C5', 'A2 E4 A4 C5', 'D3 D4 F#4 A4', 'G2 D4 G4 B4', 'G2 D4 F4 B4'],
+    melody: ['G5 - C6 - E6 - D6 C6', 'D6 - - A5 - . F#5 .', 'A5 - C6 - F6 - E6 .', 'E6 - C6 - G5 . . .', 'A5 . C6 . E6 . C6 .', 'D6 . A5 . F#5 . A5 .', 'B5 - D6 - G6 - F6 .', 'D6 - - - B5 . . .', 'E6 - D6 C6 G5 - . .', 'F#5 . A5 . D6 . F#6 .', 'F6 - E6 - C6 - A5 .', 'G5 - - - E5 . G5 .', 'C6 . B5 . A5 . E5 .', 'F#5 - A5 - D6 - - .', 'B5 . G5 . B5 . D6 .', 'C6 - - - . . . .'],
+  },
+  sanctum: {
+    bpm: 80, lead: 'bell', gain: 0.52, drums: 'none', pads: true,
+    chords: ['B2 F#4 B4 D5', 'G2 D4 G4 B4', 'D3 F#4 A4 D5', 'A2 E4 A4 C#5', 'E3 G4 B4 E5', 'B2 F#4 B4 D5', 'F#2 F#4 Bb4 C#5', 'F#2 E4 Bb4 C#5'],
+    melody: ['F#5 - - D6 - - C#6 .', 'B5 - - - G5 . . .', 'A5 - - F#5 - - D5 .', 'E5 - - - . . A5 .', 'G5 - B5 - E6 - D6 .', 'C#6 - B5 - F#5 . . .', 'Bb5 - C#6 - E6 - C#6 .', 'F#5 - - - . . . .', 'D6 - - F#6 - - E6 .', 'D6 - B5 - G5 . . .', 'F#5 - A5 - D6 - A5 .', 'C#6 - - - . . E6 .', 'E6 - D6 - B5 - G5 .', 'F#5 - - - B5 . . .', 'C#6 - Bb5 - F#5 - E5 .', 'B4 - - - . . . .'],
+  },
+  godfall: {
+    bpm: 98, lead: 'choir', gain: 0.46, drums: 'march',
+    chords: ['Eb3 G4 Bb4 Eb5', 'C3 G4 C5 Eb5', 'Ab2 Eb4 Ab4 C5', 'Bb2 F4 Bb4 D5', 'Eb3 G4 Bb4 Eb5', 'G2 D4 G4 Bb4', 'Ab2 C4 Eb4 Ab4', 'Bb2 D4 F4 Bb4'],
+    melody: ['Eb5 - - F5 G5 - Bb5 .', 'C6 - - - G5 . . .', 'Ab5 - C6 - Eb6 - C6 .', 'Bb5 - - - F5 . . .', 'G5 - Bb5 - Eb6 - D6 .', 'Bb5 - - G5 D5 - . .', 'C6 - Ab5 - Eb5 - Ab5 .', 'Bb5 - - - . . . .', 'Eb6 - D6 - Bb5 - G5 .', 'C6 - Eb6 - G6 - - .', 'F6 - Eb6 - C6 - Ab5 .', 'D6 - Bb5 - F5 . . .', 'G5 - - Bb5 - - Eb6 .', 'D6 - Bb5 - G5 - - .', 'Ab5 - Bb5 - C6 - D6 .', 'Eb6 - - - . . . .'],
   },
 }
+// One theme per boss: tempo, four chords and four bars. The second time round it climbs an octave.
+const BOSS_THEMES = {
+  meadow: [138, ['A2 A3 C4 E4', 'F2 A3 C4 F4', 'G2 B3 D4 G4', 'E2 Ab3 B3 E4'], ['A4 . A4 C5 . A4 E5 .', 'F5 . E5 . C5 . A4 .', 'B4 . D5 . G5 - F5 D5', 'E5 - - Ab4 B4 . E5 .']],
+  canyon: [146, ['D3 D4 F4 A4', 'Eb3 Eb4 G4 Bb4', 'D3 D4 F#4 A4', 'C3 C4 Eb4 G4'], ['D5 Eb5 F#5 . G5 . A5 .', 'Bb5 . A5 G5 . F#5 Eb5 .', 'D5 . F#5 . A5 . Bb5 A5', 'G5 F#5 Eb5 . D5 . . .']],
+  peaks: [132, ['B2 B3 D4 F#4', 'G2 B3 D4 G4', 'E2 B3 E4 G4', 'F#2 Bb3 C#4 F#4'], ['B4 - . F#5 - . D5 .', 'E5 . D5 . B4 . G4 .', 'G5 - . E5 - . B4 .', 'C#5 . E5 . F#5 - - .']],
+  hollow: [128, ['C3 C4 Eb4 G4', 'Ab2 C4 Eb4 Ab4', 'F2 C4 F4 Ab4', 'G2 B3 D4 G4'], ['C5 . Eb5 . D5 . F5 .', 'Eb5 . C5 . Ab4 - - .', 'F5 Ab5 . F5 . D5 . C5', 'B4 . D5 . G5 . F5 .']],
+  ocean: [124, ['F2 C4 F4 Ab4', 'C3 C4 Eb4 G4', 'Bb2 Bb3 D4 F4', 'C3 C4 E4 G4'], ['F4 - Ab4 - C5 - F5 .', 'Eb5 - C5 - G4 . . .', 'D5 . F5 . Bb5 . Ab5 .', 'G5 - - E5 C5 . . .']],
+  volcano: [152, ['E2 B3 E4 G4', 'F2 C4 F4 A4', 'E2 B3 E4 G4', 'D2 A3 D4 F4'], ['E5 E5 . E5 G5 . E5 .', 'F5 . F5 A5 . F5 C5 .', 'E5 E5 . B5 . A5 G5 .', 'F5 . D5 . A4 . D5 .']],
+  jungle: [148, ['G2 G3 Bb3 D4', 'F2 A3 C4 F4', 'Eb3 G3 Bb3 Eb4', 'D3 F#3 A3 D4'], ['G4 . G4 . Bb4 G4 D5 .', 'C5 . A4 . F4 . A4 .', 'Bb4 . Eb5 . G5 . F5 Eb5', 'D5 . F#5 . A5 . D5 .']],
+  isles: [156, ['E3 G4 B4 E5', 'C3 E4 G4 C5', 'D3 F#4 A4 D5', 'B2 D4 F#4 B4'], ['B5 . E6 . D6 . B5 .', 'C6 . G5 . E5 . G5 .', 'A5 . D6 . F#6 - E6 D6', 'B5 . F#5 . B5 - - .']],
+  sanctum: [130, ['F#2 A3 C#4 F#4', 'D3 F#4 A4 D5', 'B2 D4 F#4 B4', 'C#3 F4 Ab4 C#5'], ['F#5 - C#5 - A5 - Ab5 .', 'F#5 . D5 . A4 - - .', 'B4 . D5 . F#5 . B5 .', 'C#6 - Ab5 - F5 . . .']],
+  godfall: [142, ['C3 Eb4 G4 C5', 'Ab2 C4 Eb4 Ab4', 'Bb2 D4 F4 Bb4', 'G2 B3 D4 G4'], ['C5 - G5 - Eb5 F5 G5 .', 'Ab5 - Eb5 - C5 . Eb5 .', 'F5 - Bb5 - D6 - C6 Bb5', 'G5 - - B5 D6 . G5 .']],
+}
+const higher = (bar) => bar.replace(/([A-G](?:#|b)?)(\d)/g, (m, n, o) => `${n}${Math.min(6, +o + 1)}`)
+for (const [zone, [bpm, chords, bars]] of Object.entries(BOSS_THEMES)) TRACKS[`boss_${zone}`] = { bpm, boss: true, lead: zone === 'isles' || zone === 'hollow' ? 'reed' : 'brass', gain: 0.46, drums: 'war', chords, melody: [...bars, ...bars.map((b, i) => (i % 2 ? b : higher(b)))] }
 
 async function renderTrack(id) {
   const t = TRACKS[id]
@@ -189,6 +276,15 @@ async function renderTrack(id) {
     s.start(at, Math.random() * 0.5, dur + 0.02)
   }
   const LEADS = {
+    flute: (f, at, d) => {
+      tone('sine', f, at, Math.max(0.4, d * 1.3), 0.24, { attack: 0.05, pan: 0.1 })
+      tone('triangle', f, at, Math.max(0.35, d * 1.2), 0.07, { attack: 0.06, pan: 0.1 })
+      tone('sine', f * 2, at, 0.16, 0.03, { attack: 0.03, pan: -0.15 })
+    },
+    choir: (f, at, d) => {
+      for (const [k, p] of [[1, -0.3], [1.005, 0.3], [0.5, 0]]) tone('sawtooth', f * k, at, Math.max(0.6, d * 1.5), k === 0.5 ? 0.06 : 0.09, { cut: 1500, attack: 0.09, pan: p })
+      tone('sine', f, at, Math.max(0.6, d * 1.5), 0.12, { attack: 0.07 })
+    },
     pluck: (f, at, d) => {
       tone('triangle', f, at, Math.max(0.35, d * 1.4), 0.3, { pan: 0.12 })
       tone('sine', f * 4, at, 0.09, 0.07, { pan: 0.12 })
@@ -209,15 +305,17 @@ async function renderTrack(id) {
   }
   for (let b = 0; b < bars; b++) {
     const at = b * 8 * step
+    // Long sessions need rest: four bars in the middle leave out the drums and the strumming.
+    const quiet = bars === 16 && !t.boss && b >= 8 && b < 12
     const [bass, ...chord] = t.chords[b % t.chords.length].split(' ').map(hz)
     // Bass
-    const bassSteps = id === 'boss' ? [0, 1, 3, 4, 6, 7] : id === 'night' ? [0] : [0, 3, 4, 6]
-    for (const k of bassSteps) tone(id === 'boss' ? 'sawtooth' : 'triangle', k === 3 || k === 7 ? bass * 1.5 : bass, at + k * step, id === 'night' ? 2.4 : 0.26, id === 'boss' ? 0.2 : 0.3, { cut: id === 'boss' ? 620 : 900 })
+    const bassSteps = t.boss ? [0, 1, 3, 4, 6, 7] : (t.pads || id === 'night') ? [0] : [0, 3, 4, 6]
+    for (const k of bassSteps) tone(t.boss ? 'sawtooth' : 'triangle', k === 3 || k === 7 ? bass * 1.5 : bass, at + k * step, (t.pads || id === 'night') ? 2.4 : 0.26, t.boss ? 0.2 : 0.3, { cut: t.boss ? 620 : 900 })
     // Chords: pads at night, off-beat strums otherwise
-    if (id === 'night') chord.forEach((f, i) => tone('sine', f, at, 3, 0.07, { attack: 0.5, pan: (i - 1) * 0.35 }))
-    else for (const k of id === 'boss' ? [0, 3, 6] : [2, 6]) chord.forEach((f, i) => tone('triangle', f, at + k * step + i * 0.012, 0.22, 0.075, { pan: (i - 1) * 0.4 }))
+    if ((t.pads || id === 'night')) chord.forEach((f, i) => tone('sine', f, at, 3, 0.07, { attack: 0.5, pan: (i - 1) * 0.35 }))
+    else for (const k of t.boss ? [0, 3, 6] : quiet ? [4] : [2, 6]) chord.forEach((f, i) => tone('triangle', f, at + k * step + i * 0.012, 0.22, 0.075, { pan: (i - 1) * 0.4 }))
     // Drums
-    for (let k = 0; k < 8; k++) {
+    for (let k = 0; k < 8 && !quiet; k++) {
       const s = at + k * step
       if (t.drums === 'soft') {
         if (k === 0 || k === 5) tone('sine', 120, s, 0.12, 0.3, { f1: 48 })
@@ -390,6 +488,8 @@ export const audio = {
   // opts: volume, pitch, vary (random pitch), channel, x / z (fades with distance), gap (s)
   play(name, { volume = 1, pitch = 1, vary = 0.06, channel = 'sfx', x, z, gap = 0.035 } = {}) {
     if (!ctx || hold || ctx.state !== 'running') return
+    // Sounds heard thousands of times have a second take.
+    if (SOUNDS[`${name}b`] && Math.random() < 0.5) name += 'b'
     const recipe = SOUNDS[name]
     if (!recipe) return
     const now = ctx.currentTime
@@ -426,13 +526,15 @@ export const audio = {
     src.start()
   },
   ui: (name, opts) => audio.play(name, { channel: 'ui', vary: 0.02, ...opts }),
-  // Birds by day, crickets by night.
-  ambience(dt, night) {
+  // Birds by day, crickets by night; every other world has its own voices.
+  ambience(dt, night, zone) {
     birdIn -= dt
     if (birdIn > 0) return
-    birdIn = night ? 0.7 + Math.random() * 1.6 : 2.5 + Math.random() * 5
-    audio.play(night ? 'cricket' : 'chirp', { channel: 'ambience', vary: 0.2 })
+    const list = VOICES[zone]
+    birdIn = list ? 2.5 + Math.random() * 5 : night ? 0.7 + Math.random() * 1.6 : 2.5 + Math.random() * 5
+    audio.play(list ? list[Math.floor(Math.random() * list.length)] : night ? 'cricket' : 'chirp', { channel: 'ambience', vary: 0.2 })
   },
   debug: () => ({ state: ctx?.state ?? 'locked', voices, track: current?.id ?? null, want: wantTrack, cached: tracks.size, sounds: buffers.size, hold: [...muted], tap }),
 }
 let birdIn = 3
+const VOICES = { canyon: ['wind', 'wind', 'chirp'], peaks: ['wind', 'wind', 'chime'], hollow: ['drip', 'drip', 'chime'], ocean: ['bubble', 'bubble', 'drip'], volcano: ['rumble', 'rumble', 'wind'], jungle: ['parrot', 'chirp', 'cricket', 'drip'], isles: ['wind', 'chirp', 'chime'], sanctum: ['chime', 'chime', 'cricket'], godfall: ['choir', 'wind', 'chime'] }

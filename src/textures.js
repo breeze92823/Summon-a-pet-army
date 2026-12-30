@@ -4,6 +4,10 @@
 // tangent-space normal map, roughness). Same seed = same look every load.
 import { CanvasTexture, DataTexture, NearestFilter, RedFormat, RepeatWrapping, SRGBColorSpace } from 'three'
 
+// Canvases that become textures are kept in normal memory: a canvas on the graphics chip loses its
+// picture when the chip resets (a phone waking up), and every surface would turn black.
+export const SOFT = { willReadFrequently: true }
+
 // Deterministic PRNG.
 export function mulberry32(seed) {
   let a = seed
@@ -69,7 +73,7 @@ export function fbm(size, baseCells, octaves, seed) {
 // normal map (what three.js expects). `strength` scales the slopes.
 export function heightToNormal(heights, size, strength = 2) {
   const c = canvas(size)
-  const ctx = c.getContext('2d')
+  const ctx = c.getContext('2d', SOFT)
   const img = ctx.createImageData(size, size)
   const h = (x, y) => heights[((y + size) % size) * size + ((x + size) % size)]
   for (let y = 0; y < size; y++) {
@@ -98,7 +102,7 @@ export function heightToNormal(heights, size, strength = 2) {
 // Greyscale canvas from a 0..1 field (bump / roughness maps).
 function fieldCanvas(field, size, map = (v) => v) {
   const c = canvas(size)
-  const ctx = c.getContext('2d')
+  const ctx = c.getContext('2d', SOFT)
   const img = ctx.createImageData(size, size)
   for (let i = 0; i < field.length; i++) {
     const v = Math.max(0, Math.min(255, map(field[i]) * 255))
@@ -112,7 +116,7 @@ function fieldCanvas(field, size, map = (v) => v) {
 // Colour canvas: base hex modulated per pixel by a 0..1 field.
 function tintCanvas(field, size, dark, light) {
   const c = canvas(size)
-  const ctx = c.getContext('2d')
+  const ctx = c.getContext('2d', SOFT)
   const img = ctx.createImageData(size, size)
   const a = hexRgb(dark)
   const b = hexRgb(light)
@@ -150,8 +154,8 @@ export function paintGrass(size = 512) {
   const rand = mulberry32(1337)
   const color = canvas(size)
   const height = canvas(size)
-  const c = color.getContext('2d')
-  const h = height.getContext('2d')
+  const c = color.getContext('2d', SOFT)
+  const h = height.getContext('2d', SOFT)
   c.fillStyle = '#4fb33c'
   c.fillRect(0, 0, size, size)
   h.fillStyle = '#808080'
@@ -233,7 +237,7 @@ export function paintTiles(size = 512, perSide = 4) {
   const heights = new Float32Array(size * size)
   const rough = new Float32Array(size * size)
   const color = canvas(size)
-  const ctx = color.getContext('2d')
+  const ctx = color.getContext('2d', SOFT)
   const img = ctx.createImageData(size, size)
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -276,7 +280,7 @@ export function paintPlanks(size = 512, planks = 6, seed = 9) {
   const tints = Array.from({ length: planks }, () => 0.8 + rand() * 0.25)
   const heights = new Float32Array(size * size)
   const color = canvas(size)
-  const ctx = color.getContext('2d')
+  const ctx = color.getContext('2d', SOFT)
   const img = ctx.createImageData(size, size)
   for (let y = 0; y < size; y++) {
     const row = Math.floor(y / plankH)
@@ -301,7 +305,7 @@ export function paintPlanks(size = 512, planks = 6, seed = 9) {
 export function paintCrate(size = 256) {
   const { color: planks } = paintPlanks(size, 4, 21)
   const c = canvas(size)
-  const ctx = c.getContext('2d')
+  const ctx = c.getContext('2d', SOFT)
   ctx.drawImage(planks, 0, 0)
   const frame = size * 0.12
   ctx.fillStyle = '#7a4e26'
@@ -385,7 +389,7 @@ export function paintCrackedSand(size = 512, cells = 9, seed = 404) {
   const speckle = fbm(size, 16, 3, seed + 1)
   const height = new Float32Array(size * size)
   const c = canvas(size)
-  const ctx = c.getContext('2d')
+  const ctx = c.getContext('2d', SOFT)
   const img = ctx.createImageData(size, size)
   const base = hexRgb('#eed39c')
   const alt = hexRgb('#e6c88b')
@@ -437,7 +441,7 @@ export function paintChevrons(bg = '#e0262b', fg = '#ffffff', w = 256, h = 128) 
   const c = document.createElement('canvas')
   c.width = w
   c.height = h
-  const ctx = c.getContext('2d')
+  const ctx = c.getContext('2d', SOFT)
   ctx.fillStyle = bg
   ctx.fillRect(0, 0, w, h)
   ctx.fillStyle = fg
@@ -460,7 +464,7 @@ export function paintFade(color = '#ffffff', h = 128) {
   const c = document.createElement('canvas')
   c.width = 4
   c.height = h
-  const ctx = c.getContext('2d')
+  const ctx = c.getContext('2d', SOFT)
   const g = ctx.createLinearGradient(0, h, 0, 0)
   g.addColorStop(0, color)
   g.addColorStop(1, 'rgba(255,255,255,0)')
@@ -476,7 +480,7 @@ export function paintText(text, { color = '#ffffff', colors = null, outline = '#
   const c = document.createElement('canvas')
   const lines = String(text).split('\n')
   const draw = () => {
-    const ctx = c.getContext('2d')
+    const ctx = c.getContext('2d', SOFT)
     ctx.font = font
     const width = Math.max(...lines.map((l) => ctx.measureText(l).width))
     const px = parseInt(font.match(/(\d+)px/)[1], 10)
@@ -511,7 +515,7 @@ export function paintFlag(red = '#e3262e', white = '#ffffff', w = 64, h = 256) {
   const c = document.createElement('canvas')
   c.width = w
   c.height = h
-  const ctx = c.getContext('2d')
+  const ctx = c.getContext('2d', SOFT)
   ctx.fillStyle = red
   ctx.fillRect(0, 0, w, h)
   ctx.fillStyle = white
@@ -530,7 +534,7 @@ export function paintWaterfall(size = 256) {
   const rand = mulberry32(808)
   const c = document.createElement('canvas')
   c.width = c.height = size
-  const ctx = c.getContext('2d')
+  const ctx = c.getContext('2d', SOFT)
   const g = ctx.createLinearGradient(0, 0, size, 0)
   g.addColorStop(0, '#1690ff')
   g.addColorStop(0.5, '#4cc8ff')
@@ -553,7 +557,7 @@ export function paintWaterfall(size = 256) {
 export function paintSoftDot(size = 64) {
   const c = document.createElement('canvas')
   c.width = c.height = size
-  const ctx = c.getContext('2d')
+  const ctx = c.getContext('2d', SOFT)
   const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
   g.addColorStop(0, 'rgba(255,255,255,1)')
   g.addColorStop(0.35, 'rgba(255,255,255,0.55)')
@@ -566,7 +570,7 @@ export function paintSoftDot(size = 64) {
 // Sparkle: a four-point star with a bright core.
 export function paintSparkle(size = 64) {
   const c = paintSoftDot(size)
-  const ctx = c.getContext('2d')
+  const ctx = c.getContext('2d', SOFT)
   const m = size / 2
   ctx.globalCompositeOperation = 'lighter'
   for (const [w, h] of [[size * 0.07, size * 0.5], [size * 0.5, size * 0.07]]) {
@@ -587,7 +591,7 @@ export function paintLaneWater(base = '#0b63f0', size = 128) {
   const rand = mulberry32(512)
   const c = document.createElement('canvas')
   c.width = c.height = size
-  const ctx = c.getContext('2d')
+  const ctx = c.getContext('2d', SOFT)
   const g = ctx.createLinearGradient(0, 0, size, 0)
   g.addColorStop(0, base)
   g.addColorStop(0.5, '#2fa4ff')
@@ -617,7 +621,7 @@ export function paintLaneWater(base = '#0b63f0', size = 128) {
 export function paintQuilt(base = '#ff5fa8', size = 128) {
   const c = document.createElement('canvas')
   c.width = c.height = size
-  const ctx = c.getContext('2d')
+  const ctx = c.getContext('2d', SOFT)
   ctx.fillStyle = base
   ctx.fillRect(0, 0, size, size)
   const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size * 0.55)
@@ -646,7 +650,7 @@ export function paintPavement({ base, alt, joint }, size = 512, slabs = 4, seed 
   const stain = fbm(size, 4, 3, seed + 2)
   const height = new Float32Array(size * size)
   const c = canvas(size)
-  const ctx = c.getContext('2d')
+  const ctx = c.getContext('2d', SOFT)
   const img = ctx.createImageData(size, size)
   const a = hexRgb(base)
   const b = hexRgb(alt)
@@ -683,8 +687,8 @@ export function paintFacade(glass = '#2b4f7e', size = 512, cols = 8, rows = 4, s
   const rand = mulberry32(seed)
   const color = canvas(size)
   const lit = canvas(size)
-  const c = color.getContext('2d')
-  const l = lit.getContext('2d')
+  const c = color.getContext('2d', SOFT)
+  const l = lit.getContext('2d', SOFT)
   c.fillStyle = '#ffffff'
   c.fillRect(0, 0, size, size)
   l.fillStyle = '#000000'
@@ -724,7 +728,7 @@ export function paintFacade(glass = '#2b4f7e', size = 512, cols = 8, rows = 4, s
 export function paintChecker(a = '#ff5fa8', b = '#ff7fbc', size = 64) {
   const c = document.createElement('canvas')
   c.width = c.height = size
-  const ctx = c.getContext('2d')
+  const ctx = c.getContext('2d', SOFT)
   ctx.fillStyle = a
   ctx.fillRect(0, 0, size, size)
   ctx.fillStyle = b

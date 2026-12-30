@@ -1,7 +1,8 @@
 // Punching. Everything is felt at once: the hit is predicted with the server's own formulas and
 // the same dice, then the server's answer settles the numbers.
 import { COMBAT } from '../shared/balance.js'
-import { critChance, critRoll, fmt, punchDamage, punchEvery } from '../shared/rules.js'
+import { critChance, critRoll, fmt, grip, punchDamage, punchEvery } from '../shared/rules.js'
+import { hitColor } from '../creatures/models.js'
 import { JUICE } from '../config.js'
 import { audio } from '../audio.js'
 import { shake, getMotion } from '../camera.js'
@@ -10,6 +11,7 @@ import { player } from '../player.js'
 import { G, emit, me } from './ctx.js'
 import { nearestWild, wild } from './wildlife.js'
 import { boss, bossTop, inBossRange } from './boss.js'
+import { strikeFx } from './strike.js'
 
 let cooldown = 0
 let combo = 0
@@ -43,7 +45,7 @@ function throwPunch(target) {
     return
   }
   const crit = critRoll(me.seed, me.punches++) < critChance(me.p)
-  const dmg = punchDamage(me.p, G.link.now()) * COMBAT.combo[combo] * (crit ? COMBAT.critMult : 1)
+  const dmg = (target === 'boss' ? grip(me.p, me.zone) : 1) * punchDamage(me.p, G.link.now()) * COMBAT.combo[combo] * (crit ? COMBAT.critMult : 1)
   const i = target === 'boss' ? 'boss' : target.i
   G.link.send('punch', { i })
   pending.push(G.time)
@@ -76,9 +78,9 @@ function impact(h) {
   target.view.hurt(h.crit ? 1.5 : h.heavy ? 1.25 : 1)
   if (bossHit) {
     target.view.squashV = 1.4 * power
-    target.view.glow = 0.3 // a body this big flashing white would hide the fight
+    target.view.glow = 0.16 // a body this big flashing white would hide the fight
   }
-  G.particles.hit(hx, hy, hz, bossHit ? '#6d5a4a' : HIT_COLORS[target.s] ?? '#ffffff', power)
+  G.particles.hit(hx, hy, hz, bossHit ? target.color : hitColor(target.s), power)
   const top = bossHit ? bossTop() * 0.62 : target.top
   G.numbers.show(`${fmt(Math.max(1, h.dmg))}${h.crit ? '!' : ''}`, target.x, top + 0.2, tz, h.crit ? '#ffb01f' : h.heavy ? '#ffe27a' : '#ffffff', (h.crit ? 1.45 : h.heavy ? 1.1 : 0.85) * (bossHit ? 1.3 : 1))
   if (h.crit) audio.play('crit')
@@ -95,8 +97,6 @@ function impact(h) {
   } else target.hp = Math.max(0.001, target.hp - h.dmg)
   engage(target, bossHit)
 }
-
-export const HIT_COLORS = { budling: '#6cc850', sparkfang: '#3fd0ff', shroomp: '#9a60de', bloomboar: '#a9703f', solwyrm: '#ffc93c', prickle: '#4cb06a', sandscoot: '#f0b45a', geodillo: '#c08af5', emberkit: '#ff9a2a' }
 
 function engage(target, isBoss) {
   G.engaged = target
@@ -182,9 +182,9 @@ export function onPetHit(d, squad) {
     const y = isBoss ? 2 : t.view.height * 0.5
     const x = pet.x + (t.x - pet.x) * 0.7
     const z = pet.zz + (tz - pet.zz) * 0.7
-    G.particles.hit(x, y, z, HIT_COLORS[pet.s], 0.55)
+    G.particles.hit(x, y, z, hitColor(pet.s), 0.55)
     G.numbers.show(fmt(Math.max(1, d.dmg)), x, (isBoss ? bossTop() * 0.5 : t.top) + 0.1, z, '#8ff0ff', 0.62, 0.7)
-    audio.play('bite', { x, z, vary: 0.15, volume: 0.8 })
+    strikeFx(pet.view.atk, pet.x, pet.view.y + pet.view.height * 0.6, pet.zz, x, y, z, hitColor(pet.s), Math.min(1.4, pet.size.scale + 0.3), 0.8)
   }, 150)
 }
 

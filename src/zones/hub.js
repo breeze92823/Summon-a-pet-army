@@ -1,20 +1,20 @@
 // The hub: a round arena in blue cliffs, the plaza with its ring of pads around the Fuse Altar,
 // six camps, and shops and machines between them.
 import { CanvasTexture, Group, Mesh, MeshBasicMaterial, PlaneGeometry, RingGeometry, SRGBColorSpace } from 'three'
-import { DRUM, DRUMS, PLOTS, ZONES, zoneById } from '../shared/balance.js'
+import { BOSSES, DRUM, DRUMS, PLOTS, zoneById } from '../shared/balance.js'
 import { fmt } from '../shared/rules.js'
 import { BUILDINGS, HUB, PADS, PLOT, PLOT_SPOTS, plotToWorld } from '../shared/layout.js'
 import { Builder, disposeGroup } from '../gfx/builder.js'
 import { fontReady } from '../gfx/fx.js'
-import { mulberry32 } from '../textures.js'
+import { SOFT, mulberry32 } from '../textures.js'
 import { solidPole } from '../physics.js'
 import { BUILD } from './buildings.js'
 import { birch, bush, cliffLine, flowers, ground, nextFrame, pad, tree } from './kit.js'
-import { buildDrum, buildPlot, plotColliders } from './plot.js'
+import { buildDrum, buildPlot, drumColor, plotColliders } from './plot.js'
 
 const BLUE = ['#5069c8', '#5a75d4', '#4860bc', '#6480de']
 
-export async function buildHub(detail, ctx) {
+export async function build(detail, ctx) {
   const rand = mulberry32(99)
   const b = new Builder(130)
   const R = HUB.radius
@@ -38,8 +38,8 @@ export async function buildHub(detail, ctx) {
     const on = open.has(p.zone) && !z.soon
     b.at(0, 0.1, 0, 0, () => pad(b, p.x, p.z, p.a, HUB.padRadius, p.zone, on))
     labels.push({
-      text: z.name.toUpperCase(), sub: z.name === '???' ? '' : `ZONE ${z.n}`, subColor: z.color, color: z.name === '???' ? '#ff9b84' : '#ffffff',
-      lock: on ? '' : z.soon ? 'COMING SOON' : `BEAT ZONE ${z.n - 1} BOSS`, x: p.x, y: 6.3, z: p.z, size: 2.7, far: 75,
+      text: z.name.toUpperCase(), sub: `ZONE ${z.n}`, subColor: z.color, color: '#ffffff',
+      lock: on ? '' : z.soon ? 'COMING SOON' : `BEAT ${BOSSES[z.needs].name.toUpperCase()}`, x: p.x, y: 6.3, z: p.z, size: 2.7, far: 75,
     })
   }
   altar(b)
@@ -159,6 +159,9 @@ export async function buildHub(detail, ctx) {
         this.labelSet.set(this.labelIds[plotSign], { sub: p ? 'UPGRADE CAMP' : 'CAMP', text: p ? `$${fmt(p.cost)}` : 'MAX', color: '#ffd84a' })
       }
     },
+    drumColor,
+    // The first visit after a boss fell: light shoots up from the new pad. Returns where it is.
+    unlockAt: (id) => PADS.find((p) => p.zone === id),
     strike(i) {
       plots[i].wobbleV = -9
     },
@@ -217,7 +220,7 @@ function leaderboardBoard() {
   const c = document.createElement('canvas')
   c.width = 512
   c.height = 512
-  const g = c.getContext('2d')
+  const g = c.getContext('2d', SOFT)
   const tex = new CanvasTexture(c)
   tex.colorSpace = SRGBColorSpace
   const mesh = new Mesh(new PlaneGeometry(8.6, 8.6), new MeshBasicMaterial({ map: tex }))
@@ -263,7 +266,6 @@ function leaderboardBoard() {
 }
 export const lockedText = (id, zones) => {
   const z = zoneById(id)
-  if (z.soon) return `${z.name === '???' ? 'This zone' : z.name} is coming soon`
-  const need = ZONES.find((x) => x.id === z.needs)
-  return zones.includes(z.id) ? '' : `Beat the ${need.name} boss to open ${z.name}`
+  if (z.soon) return `${z.name} is coming soon`
+  return zones.includes(z.id) ? '' : `Beat ${BOSSES[z.needs].name} in ${zoneById(z.needs).name} to open ${z.name}`
 }

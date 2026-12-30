@@ -3,7 +3,7 @@
 //  - a hemisphere fill + one shadow-casting sun whose shadow box follows the player
 import { BackSide, Color, DirectionalLight, Fog, HemisphereLight, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from 'three'
 import { LIGHT, SKIES } from './config.js'
-import { fbm, mulberry32, toTexture } from './textures.js'
+import { SOFT, fbm, mulberry32, toTexture } from './textures.js'
 
 const SKY_RADIUS = 500
 
@@ -14,7 +14,7 @@ function skyTexture() {
   const thin = fbm(n, 9, 5, 131)
   const c = document.createElement('canvas')
   c.width = c.height = n
-  const g = c.getContext('2d')
+  const g = c.getContext('2d', SOFT)
   const img = g.createImageData(n, n)
   for (let i = 0; i < n * n; i++) {
     const v = big[i] * 0.72 + thin[i] * 0.28

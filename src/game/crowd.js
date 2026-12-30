@@ -13,8 +13,8 @@ import { Squad } from './pets.js'
 
 const LAG = 0.16 // s behind the server, so there is always a next position to move toward
 const parse = (text) => (text ? text.split(',').map((t) => {
-  const [id, s, z] = t.split(':')
-  return { id: +id, s, z: +z }
+  const [id, s, z, g] = t.split(':')
+  return { id: +id, s, z: +z, ...(g ? { g: 1 } : {}) }
 }) : [])
 
 class Member {

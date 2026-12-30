@@ -1,0 +1,77 @@
+
+=== TYPICAL: non-stop, 36 runs ===
+boss                 in world          total             target     range of totals
+meadow        27.5m (25.0m)     27.5m (25.0m)   ok / ok      21.6m - 33.5m  drum 3 plot 1 slots 4 found 6 best pet Lv 11
+canyon        55.2m (50.0m)      1:22 (1:15)   ok / ok      1:11 - 1:47  drum 5 plot 2 slots 4 found 13 best pet Lv 14
+peaks          1:26 (1:20)      2:51 (2:35)   ok / ok      2:27 - 3:08  drum 7 plot 3 slots 5 found 20 best pet Lv 15
+hollow         2:05 (1:55)      4:56 (4:30)   ok / ok      4:20 - 5:34  drum 9 plot 4 slots 5 found 27 best pet Lv 16
+ocean          2:45 (2:30)      7:37 (7:00)   ok / ok      6:59 - 8:24  drum 11 plot 5 slots 6 found 35 best pet Lv 17
+volcano        3:19 (3:05)     10:59 (10:05)   ok / ok      10:06 - 11:39  drum 13 plot 6 slots 6 found 43 best pet Lv 18
+jungle         4:18 (3:45)     15:23 (13:50)   ok / ok      14:03 - 16:23  drum 15 plot 7 slots 7 found 51 best pet Lv 19
+isles          5:45 (5:10)     21:06 (19:00)   ok / ok      19:41 - 22:13  drum 17 plot 8 slots 7 found 59 best pet Lv 20
+sanctum        7:19 (6:30)     28:22 (25:30)   ok / ok      26:39 - 29:26  drum 19 plot 9 slots 8 found 67 best pet Lv 21
+longest gap without an upgrade, new creature or quest: 12.8m, worst 14.4m in ocean ok
+one every 2.6 min on average
+time:   hunt 40%, drum 41%, boss 2%, travel 14%, menu 2%, explore 1%
+Coins:  pets 83%, away 0%, quests 15%, bosses 2%, sold 0%, other 0%
+Power:  drum 54%, fights 34%, away 0%, quests 11%
+fights: a creature takes 5.2 s, a boss 183 s in 10 tries for 9, knocked out 24 times
+at the end (first run): 3.9e+13 Power, drum 19, camp 9, slots 8, upgrades 40/40/40/10/10/10, 67/80 found, 6 worlds complete
+
+=== FASTEST: non-stop, 36 runs ===
+boss                 in world          total             target     range of totals
+meadow        12.1m (25.0m)     12.1m (25.0m)                10.8m - 17.1m  drum 3 plot 1 slots 4 found 5 best pet Lv 8
+canyon        51.2m (50.0m)      1:03 (1:15)                57.0m - 1:09  drum 5 plot 2 slots 4 found 13 best pet Lv 14
+peaks          1:20 (1:20)      2:22 (2:35)                2:13 - 2:41  drum 7 plot 3 slots 5 found 20 best pet Lv 16
+hollow         1:51 (1:55)      4:15 (4:30)                3:58 - 4:35  drum 9 plot 4 slots 5 found 28 best pet Lv 16
+ocean          2:41 (2:30)      7:00 (7:00)                6:33 - 7:19  drum 11 plot 5 slots 6 found 36 best pet Lv 18
+volcano        3:02 (3:05)     10:07 (10:05)                9:27 - 10:33  drum 13 plot 6 slots 6 found 44 best pet Lv 18
+jungle         3:58 (3:45)     14:07 (13:50)                13:11 - 14:57  drum 15 plot 7 slots 7 found 52 best pet Lv 19
+isles          5:22 (5:10)     19:27 (19:00)                18:27 - 20:46  drum 17 plot 8 slots 7 found 60 best pet Lv 21
+sanctum        6:44 (6:30)     26:11 (25:30)                24:50 - 27:40  drum 19 plot 9 slots 8 found 68 best pet Lv 22
+quickest run enters Godfall after 24:50 (limit 24 h) ok
+longest gap without an upgrade, new creature or quest: 9.0m, worst 11.2m in ocean ok
+one every 2.0 min on average
+time:   hunt 36%, drum 45%, boss 2%, travel 15%, menu 1%, explore 1%
+Coins:  pets 81%, away 0%, quests 16%, bosses 3%, sold 0%, other 0%
+Power:  drum 51%, fights 36%, away 0%, quests 13%
+fights: a creature takes 4.4 s, a boss 171 s in 9 tries for 9, knocked out 8 times
+at the end (first run): 3.1e+13 Power, drum 19, camp 9, slots 8, upgrades 40/40/40/10/10/10, 71/80 found, 8 worlds complete
+
+=== REGULAR player, 36 runs ===
+end of day 1: hollow 28, ocean 8   want hollow ok
+end of day 2: jungle 29, volcano 7   want jungle ok
+end of day 3: isles 28, sanctum 8   want isles ok
+end of day 4: godfall 29, sanctum 7   want godfall ok
+boss beaten on day: meadow 1, canyon 1, peaks 1, hollow 2, ocean 2, volcano 2, jungle 3, isles 4, sanctum 4 
+longest gap without an upgrade, new creature or quest: 12.2m, worst 17.5m in volcano ok
+one every 1.9 min on average
+time:   hunt 39%, drum 41%, boss 3%, travel 14%, menu 3%, explore 1%
+Coins:  pets 30%, away 62%, quests 5%, bosses 2%, sold 0%, other 0%
+Power:  drum 49%, fights 23%, away 21%, quests 7%
+fights: a creature takes 5.4 s, a boss 182 s in 9 tries for 9, knocked out 21 times
+at the end (first run): 3.5e+13 Power, drum 19, camp 9, slots 8, upgrades 40/40/40/10/10/10, 64/80 found, 4 worlds complete
+
+=== LIGHT player, 36 runs ===
+Godfall opens on day 8 (8-9), after 7:55 of play
+longest stay in one world: 1 days (worst 2)
+boss beaten on day: meadow 1, canyon 2, peaks 2, hollow 3, ocean 4, volcano 5, jungle 6, isles 7, sanctum 8 
+longest gap without an upgrade, new creature or quest: 12.3m, worst 16.2m in isles ok
+one every 1.2 min on average
+time:   hunt 37%, drum 39%, boss 7%, travel 13%, menu 3%, explore 1%
+Coins:  pets 9%, away 87%, quests 2%, bosses 2%, sold 0%, other 0%
+Power:  drum 40%, fights 14%, away 40%, quests 5%
+fights: a creature takes 5.8 s, a boss 185 s in 10 tries for 9, knocked out 28 times
+at the end (first run): 4.0e+13 Power, drum 19, camp 9, slots 8, upgrades 40/40/40/10/10/10, 60/80 found, 2 worlds complete
+
+=== Event multipliers running all the time (not part of the targets) ===
+event: Coins x2, typical     Godfall after 18:08
+event: Coins x2, fastest     Godfall after 15:20
+event: Power x2, typical     Godfall after 26:50
+event: Power x2, fastest     Godfall after 25:38
+event: rare x3, typical      Godfall after 26:30
+event: rare x3, fastest      Godfall after 23:55
+event: all three, typical    Godfall after 15:12
+event: all three, fastest    Godfall after 13:15
+
+All targets met

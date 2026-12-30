@@ -1,7 +1,7 @@
 // Nameplates: a fixed pool of DOM labels handed each frame to the nearest things that want one.
 import { Vector3 } from 'three'
 import { RARITIES, SIZES, SPECIES } from '../shared/balance.js'
-import { fmt, petIncome } from '../shared/rules.js'
+import { fmt, petIncome, petLevel, petTitle } from '../shared/rules.js'
 import { G } from '../game/ctx.js'
 import { esc, h, setText } from './dom.js'
 import { layout } from './layout.js'
@@ -55,8 +55,8 @@ function fill(p, w) {
   const rar = RARITIES[sp.rarity]
   p.small.textContent = rar.name
   p.small.style.color = sp.rarity === 'common' ? '#e8eaf0' : rar.light
-  p.name.innerHTML = `<span style="color:${size.color}">${size.name}</span> ${esc(sp.name)}`
-  setText(p.extra, w.kind === 'pet' ? `$${fmt(petIncome(r))}/s` : '')
+  p.name.innerHTML = `<span style="color:${r.g ? '#ffe27a' : size.color}">${petTitle(r)}</span> ${esc(sp.name.replace(/^The /, ''))}`
+  setText(p.extra, w.kind === 'pet' ? `Lv ${petLevel(r.d)}  $${fmt(petIncome(r.d))}/s` : '')
 }
 
 export function updatePlates() {
@@ -79,6 +79,7 @@ export function updatePlates() {
       p.kind = w.kind
       fill(p, w)
     }
+    if (w.kind === 'pet') setText(p.extra, `Lv ${petLevel(w.ref.d)}  $${fmt(petIncome(w.ref.d))}/s`)
     if (w.kind === 'wild') {
       const hp = Math.max(0, Math.min(1, w.ref.hp / w.ref.max))
       if (hp !== p.hp) {
