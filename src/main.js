@@ -20,9 +20,9 @@ import { Avatar, localLook } from './game/avatar.js'
 import { addWild, clearWild, setWild, updateWild, wild } from './game/wildlife.js'
 import { boss, bossAttack, checkEntrance, clearBoss, moveBoss, setBoss, updateBoss } from './game/boss.js'
 import { Squad } from './game/pets.js'
-import { engagedSpot, onHp, onPetHit, onPunched, setCombatHooks, updateCombat } from './game/combat.js'
+import { engagedSpot, onArmy, onHp, onPetHit, onPetHp, onPetLost, onPetSaved, onPunched, petBars, anyFallen, updateRescue, setCombatHooks, updateCombat } from './game/combat.js'
 import { cancelSummonShow, onCard, onDefeated, onGone, onReleased, onSummoned, pressCard, summoning, updateCard, updateSummon } from './game/summon.js'
-import { atHome, canUpgradeHere, drumAction, leaveCamps, onBeat, refreshCamps, updateCamps } from './game/camps.js'
+import { atHome, canUpgradeHere, drumAction, drumReady, leaveCamps, onBeat, refreshCamps, updateCamps } from './game/camps.js'
 import { updateTutorial } from './game/tutorial.js'
 import { guideTo, resetGoals, updateGoals } from './game/goals.js'
 import { chest, onChestOpened, setChest, updateTreasure } from './game/treasure.js'
@@ -204,6 +204,11 @@ async function trip(to, by) {
 }
 async function travel(to, by) {
   if (!me.p || G.travelling || me.down || (to === 'hub' && me.zone === 'hub' && atHome())) return
+  if (anyFallen()) {
+    if (G.time - padToast > 1.5) toast(NO.fallen, true)
+    padToast = G.time
+    return
+  }
   G.travelling = player.frozen = true
   closeWindow(true)
   setPrompt('')
@@ -278,7 +283,7 @@ function chooseMusic() {
 
 // --- Messages from the server --------------------------------------------------------
 const NO = {
-  coins: 'Not enough Coins', max: 'Already at the maximum', slots: 'No free slot', full: 'Storage is full: sell a pet first', last: 'You need at least one pet',
+  coins: 'Not enough Coins', max: 'Already at the maximum', slots: 'No free slot', full: 'Storage is full: sell a pet first', last: 'You need at least one pet', fallen: 'Save your fallen pet first',
   soon: 'Coming soon', locked: 'Not open yet', world: 'Open the next world to go further', far: '', gone: '', down: '', videoNo: 'The video did not count',
 }
 // These speak of things that exist only once their world is on screen.
@@ -293,6 +298,7 @@ const handlers = {
     else closeDown()
     netMessage('')
     syncSquad()
+    onArmy(d.army ?? [], squad)
     emit('profile', { ...d.profile })
     await enter({ ...d.at, wild: d.wild, boss: d.boss })
     ready()
@@ -393,7 +399,9 @@ const handlers = {
     if (!w) return
     w.angry = true
     w.view.attack(2.6)
-    const p = player.renderPosition
+    // It strikes its player or one of the pets around it.
+    const pet = d.pet && squad.list.find((q) => q.key === d.pet)
+    const p = pet ? { x: pet.x, y: pet.view.height * 0.5 - 1.1, z: pet.zz } : player.renderPosition
     setTimeout(() => w.view.model && strikeFx(w.def.atk, w.x, w.view.y + w.view.height * 0.6, w.zz, p.x, p.y + 1.1, p.z, hitColor(w.s), w.size.scale, 1), 170)
   },
   wildHp(d) {
@@ -403,6 +411,10 @@ const handlers = {
     if (d.calm) w.angry = false
   },
   petHit: (d) => onPetHit(d, squad),
+  petHp: (d) => onPetHp(d, squad),
+  petSaved: (d) => onPetSaved(d, squad),
+  petLost: (d) => onPetLost(d, squad),
+  army: (d) => onArmy(d, squad),
   hp: onHp,
   down() {
     me.down = true
@@ -687,7 +699,10 @@ function frame() {
   for (const w of wild.values()) {
     if (w.state === 'wild' && w.leaving <= 0) want('wild', w, w.x, w.top + 0.25, w.zz, 34)
   }
+  updateRescue(dt)
+  petBars(squad, want)
   crowd.plates(want)
+  touch.setReady(target === 'drum' ? drumReady() : 1)
   updatePlates()
   updateCard()
   updateHud(dt)

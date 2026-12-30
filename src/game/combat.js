@@ -1,6 +1,6 @@
 // Punching. Everything is felt at once: the hit is predicted with the server's own formulas and
 // the same dice, then the server's answer settles the numbers.
-import { COMBAT } from '../shared/balance.js'
+import { COMBAT, PET, SPECIES } from '../shared/balance.js'
 import { critChance, critRoll, fmt, grip, punchDamage, punchEvery } from '../shared/rules.js'
 import { hitColor } from '../creatures/models.js'
 import { JUICE } from '../config.js'
@@ -9,6 +9,8 @@ import { shake, getMotion } from '../camera.js'
 import { inputState } from '../input.js'
 import { player } from '../player.js'
 import { G, emit, me } from './ctx.js'
+import { petFall, petRest } from './pets.js'
+import { drawRescue } from '../gfx/rescue.js'
 import { nearestWild, wild } from './wildlife.js'
 import { boss, bossTop, inBossRange } from './boss.js'
 import { strikeFx } from './strike.js'
@@ -41,6 +43,7 @@ function throwPunch(target) {
   audio.play('whoosh', { pitch: heavy ? 0.85 : 1.1 })
   if (!target) {
     comboAt = -9
+    if (engagedSpot()) G.engagedUntil = G.time + PET.stay
     if (G.link.others) G.link.send('punch', {}) // others see the swing
     return
   }
@@ -98,10 +101,11 @@ function impact(h) {
   engage(target, bossHit)
 }
 
+// The pets join what their player punches, and come back soon after the last punch.
 function engage(target, isBoss) {
   G.engaged = target
   G.engagedIsBoss = isBoss
-  G.engagedUntil = G.time + 6
+  G.engagedUntil = G.time + PET.stay
 }
 // Where the pets should fight, or null.
 const spot = { x: 0, z: 0, r: 0 }
@@ -170,7 +174,6 @@ export function onPetHit(d, squad) {
     t.real = Math.max(0.001, d.hp)
     t.hp = Math.min(t.hp, t.real)
   }
-  engage(t, isBoss)
   if (!pet) return
   pet.view.attack(3)
   pet.lunge = 0.3
@@ -186,6 +189,96 @@ export function onPetHit(d, squad) {
     G.numbers.show(fmt(Math.max(1, d.dmg)), x, (isBoss ? bossTop() * 0.5 : t.top) + 0.1, z, '#8ff0ff', 0.62, 0.7)
     strikeFx(pet.view.atk, pet.x, pet.view.y + pet.view.height * 0.6, pet.zz, x, y, z, hitColor(pet.s), Math.min(1.4, pet.size.scale + 0.3), 0.8)
   }, 150)
+}
+
+// Health of the own pets: every hit, and the healing once a second.
+export function onPetHp(d, squad) {
+  const was = me.army.get(d.id)
+  me.army.set(d.id, { hp: d.hp, max: d.max, rest: d.rest, fall: d.fall, x: d.x, z: d.z, at: G.time, save: 0 })
+  const pet = squad.list.find((q) => q.key === d.id)
+  emit('army')
+  if (!pet) return
+  const x = pet.x
+  const z = pet.zz
+  if (d.from === 'boss') G.particles.hit(x, pet.view.height * 0.5, z, '#ff6b5f', 0.6)
+  pet.view.hurt(0.8)
+  G.numbers.show(`-${Math.round(d.hit)}`, x, pet.top + 0.4, z, '#ff8a5f', 0.7, 0.8)
+  audio.play('punch2', { x, z, volume: 0.35, pitch: 1.25, gap: 0.1 })
+  if (d.fall > 0) {
+    squad.rest(pet, true)
+    G.particles.ringDust(d.x, 0.2, d.z, 1.4, '#ffb0a0')
+    audio.play('down', { volume: 0.7, pitch: 1.3, gap: 0.3 })
+    emit('toast', { text: `${SPECIES[pet.s].name} fell! Stand beside it to save it`, bad: true })
+    return
+  }
+  if (!(d.rest > 0) || was?.rest > 0) return
+  squad.rest(pet, true)
+  G.numbers.show('FAINTED', x, pet.top + 0.9, z, '#ffffff', 0.95, 1.4)
+  G.particles.ringDust(x, 0.2, z, 1.2, '#fff0cc')
+  audio.play('down', { x, z, volume: 0.45, pitch: 1.5, gap: 0.4 })
+  emit('toast', { text: `${SPECIES[pet.s].name} fainted and needs a rest. It rests faster at home` })
+}
+export function onArmy(list, squad) {
+  const was = new Map(me.army)
+  me.army.clear()
+  for (const [id, hp, max, rest, fall, x, z] of list) me.army.set(id, { hp, max, rest, fall, x, z, at: G.time, save: was.get(id)?.save ?? 0 })
+  const p = player.renderPosition
+  for (const pet of squad.list) {
+    const rest = petRest(pet.key) > 0 || petFall(pet.key) > 0
+    if (!rest && pet.faint >= 0) {
+      const saved = pet.saved
+      pet.saved = false
+      squad.rest(pet, false, p.x, p.z)
+      if (saved) continue
+      pet.view.happy = 0.8
+      G.numbers.show('RESTED!', pet.x, pet.top + 0.9, pet.zz, '#8bf07c', 0.95, 1.3)
+      G.particles.sparkleUp(pet.x, 0.4, pet.zz, 1, '#8bf07c')
+      audio.play('levelup', { x: pet.x, z: pet.zz, volume: 0.6, gap: 0.3 })
+    } else if (rest) squad.rest(pet, true)
+  }
+  emit('army')
+}
+export function onPetSaved(d, squad) {
+  const pet = squad.list.find((q) => q.key === d.id)
+  if (!pet) return
+  pet.saved = true
+  pet.view.happy = 1
+  G.numbers.show('SAVED!', pet.x, pet.top + 0.8, pet.zz, '#8bf07c', 1.3, 1.4)
+  G.particles.burst(pet.x, 1, pet.zz, ['#8bf07c', '#ffffff'], 16, 6)
+  audio.play('levelup', { vary: 0 })
+}
+export function onPetLost(d, squad) {
+  me.army.delete(d.id)
+  const pet = squad.list.find((q) => q.key === d.id)
+  if (pet) {
+    G.particles.sparkleUp(pet.x, 0.5, pet.zz, 1.2, '#cfe3ff')
+    G.particles.sparkleUp(pet.x, 1, pet.zz, 0.8, '#ffffff')
+  }
+  audio.play('down', { volume: 0.6, pitch: 0.8 })
+  emit('toast', { text: `${SPECIES[d.pet.s].name} was lost. Your Index still remembers it`, bad: true })
+  emit('army')
+}
+// Fallen pets: their timers and the ring that fills while the player stands beside them.
+const rings = []
+export function updateRescue(dt) {
+  rings.length = 0
+  const p = player.position
+  for (const v of me.army.values()) {
+    if (!(v.fall > 0)) continue
+    if (!me.down && Math.hypot(p.x - v.x, p.z - v.z) <= PET.reach) v.save = Math.min(1, v.save + dt / PET.save)
+    else {
+      v.save = 0
+      v.fall = Math.max(0.05, v.fall - dt)
+    }
+    rings.push({ x: v.x, z: v.z, save: v.save, left: v.fall })
+  }
+  drawRescue(G.scene, rings, G.time)
+}
+export const anyFallen = () => rings.length > 0
+// The pets whose health bar should show: in a fight, hurt or resting.
+export function petBars(squad, want) {
+  const busy = !!engagedSpot()
+  for (const p of squad.list) if (p.away < 1 && (busy || me.army.has(p.key))) want('ally', p, p.x, (p.faint >= 0 ? p.view.height * 0.6 : p.top) + 0.2, p.zz, 40)
 }
 
 export function onHp(d) {

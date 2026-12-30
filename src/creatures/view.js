@@ -36,6 +36,7 @@ export class CreatureView {
     this.glowSent = 0
     this.pop = 1 // whole-body scale, for spawning and leaving
     this.mode = 'normal' // 'defeated'
+    this.tilt = 0 // rad it lies on its side, for a pet that fainted
     this.happy = 0 // 1 -> 0 after being summoned
     this.visible = true
     this.skip = 0
@@ -102,8 +103,8 @@ export class CreatureView {
 
     const s = this.scale * this.pop
     const sq = Math.max(-0.35, Math.min(0.4, this.squash))
-    q.setFromEuler(e.set(0, this.yaw, 0))
-    root.compose(pos.set(this.x, this.y, this.z), q, scl.set(s * (1 + sq * 0.6), s * (1 - sq), s * (1 + sq * 0.6)))
+    q.setFromEuler(e.set(0, this.yaw, this.tilt))
+    root.compose(pos.set(this.x, this.y + Math.sin(this.tilt) * 0.5 * s, this.z), q, scl.set(s * (1 + sq * 0.6), s * (1 - sq), s * (1 + sq * 0.6)))
     for (let i = 0; i < parts.length; i++) {
       const o = i * STRIDE
       const at = parts[i].at

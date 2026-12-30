@@ -15,6 +15,8 @@ Three.js (vanilla) + Vite + Rapier + the Colyseus client. Everything visible and
 - `rules.js`: pure functions on a saved profile (income, damage, prices, quests, time away, `nextGoal` and `advice`, `loadProfile` repair and migration).
 - `world.js`: `GameWorld`, the authority. `handle(player, type, msg)` checks every request, `tick()` runs time, `out()` sends. The server runs it per room; `net/local.js` runs the same class in the page for offline play.
 
+Own pets have health (`PET` in `balance.js`): `s.hurt` holds the pets below full health, for this visit only (never saved). They fight only while their player punches (`PET.stay`). At 0 health `R.mortal` pets fall and are lost unless their player stands beside them in time; the others faint and rest. The rescue timer stops when the player's game is silent, and nobody loses the last pet. The drum takes one beat per `DRUM.cooldown`; a beat pays for the time since the last one.
+
 The client never changes Coins, Power, pets or unlocks. It sends requests (`G.link.send`) and draws the answers (`handlers` in `main.js`). Only effects are predicted: a punch uses the same formulas and dice (`critRoll`), then `punched` settles it.
 
 ## Files (`src/`)

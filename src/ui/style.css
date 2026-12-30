@@ -197,6 +197,13 @@
 .plate i u { display: block; height: 100%; border-radius: 5px; background: linear-gradient(#a6f07a, #5cc142); transform-origin: 0 0; transition: transform 0.12s; }
 .plate.k-pet i, .plate.k-player i, .plate.k-player small, .plate.k-wild em { display: none; }
 .plate.k-player b { font-size: 16px; }
+.plate.k-ally small, .plate.k-ally b, .plate.k-ally.rest i { display: none; }
+.plate.k-ally i { width: 84px; height: 13px; }
+.plate.k-ally em { color: #cfe3ff; }
+.plate.k-ally.fall em { color: #ff8a7a; font-size: 17px; }
+.plate.k-ally.mid u, .hpb.mid u { background: linear-gradient(#ffe27a, #f0b020); }
+.plate.k-ally.low u, .hpb.low u { background: linear-gradient(#ff8a7a, #e03a30); animation: low 0.5s ease-in-out infinite alternate; }
+@keyframes low { to { opacity: 0.45; } }
 .bubble { position: absolute; left: 0; top: 0; max-width: 220px; padding: 7px 13px 8px; border-radius: 15px; background: #fff; color: #1d2030; font-size: 15px; font-weight: 600; text-align: center; will-change: transform; }
 .bubble::after { content: ''; position: absolute; left: 50%; top: 100%; margin-left: -7px; border: 7px solid #0000; border-top-color: #fff; border-bottom: 0; }
 
@@ -226,6 +233,11 @@
 .pet small { font-size: 13px; text-transform: uppercase; }
 .pet .pw { display: flex; justify-content: center; align-items: center; gap: 3px; font-size: 16px; color: #ffc9b0; }
 .pet .pw .ico { width: 18px; height: 18px; }
+.pet .hpb { position: absolute; left: 6px; right: 6px; top: 72px; height: 9px; border-radius: 6px; background: #17121f; border: 2px solid #17121f; overflow: hidden; }
+.pet .hpb u { display: block; height: 100%; border-radius: 4px; background: linear-gradient(#a6f07a, #5cc142); transform-origin: 0 0; }
+.pet .zz { position: absolute; left: 0; right: 0; top: 34px; font-style: normal; font-size: 15px; text-align: center; }
+.pet.rest .pic { filter: grayscale(0.8) brightness(0.65); }
+.pet.rest .hpb { display: none; }
 .pet.sel { border-color: #ffc928 !important; box-shadow: 0 0 0 3px #ffc928; }
 .slot { width: 122px; height: 156px; border-radius: 15px; display: grid; place-content: center; justify-items: center; gap: 8px; font-size: 18px; border: 3px solid #c9b184; background: #e6d8b2; color: #a48f63; }
 #ui button.slot.put { background: #d6f7c9; border: 3px solid #4fbf55; color: #2f8f3a; }
@@ -454,6 +466,8 @@
 .compact .slot { font-size: 14px; }
 .compact #ui button.slot.buy { font-size: 13px; white-space: nowrap; }
 .compact .pet .pic { height: 62px; }
+.compact .pet .hpb { top: 49px; }
+.compact .pet .zz { top: 22px; font-size: 13px; }
 .compact .pet b { font-size: 12px; margin-top: 3px; }
 .compact .pet small { font-size: 11px; }
 .compact .pet .pw { font-size: 14px; }

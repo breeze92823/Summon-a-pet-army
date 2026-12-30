@@ -13,8 +13,8 @@ import { AIM } from './targets.mjs'
 
 const LAST = 7.5 * 60 // min in the last world, which has no target
 const SEEDS = +(process.argv.find((a) => a.startsWith('--seeds='))?.slice(8) ?? 5)
-const BUY = 0.91 // share of the time after which the last drum of a world is bought
-const FIGHT = 168 // s the fight should take the typical player
+const BUY = 0.84 // share of the time after which the last drum of a world is bought
+const FIGHT = 135 // s the fight would take the typical player if no pet dropped out
 const rows = ZONES.map(() => [])
 const geo = (list) => Math.exp(list.reduce((a, b) => a + Math.log(b), 0) / list.length)
 const setHp = (zone, hp) => speciesOf(zone).forEach((id, i) => (SPECIES[id].hp = Math.round(hp * SLOTS[i].hp)))

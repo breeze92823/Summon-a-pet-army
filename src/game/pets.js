@@ -1,8 +1,24 @@
 // Pets that walk with a player: formation, joining the fight, and settling into the pen at home.
-import { SIZES } from '../shared/balance.js'
+import { PET, SIZES } from '../shared/balance.js'
 import { PLOT, plotToWorld, worldToPlot } from '../shared/layout.js'
 import { CreatureView } from '../creatures/view.js'
-import { G } from './ctx.js'
+import { G, me } from './ctx.js'
+
+// Share of a pet's health left, and the s it still has to rest after fainting.
+export const petShare = (id) => {
+  const v = me.army.get(id)
+  return v ? Math.max(0, v.hp / v.max) : 1
+}
+export const petRest = (id) => {
+  const v = me.army.get(id)
+  return v?.rest > 0 ? Math.max(1, Math.ceil(v.rest - (G.time - v.at) * (me.home ? PET.homeRest : 1))) : 0
+}
+// s left to save a pet that fell, 0 for all others.
+export const petFall = (id) => {
+  const v = me.army.get(id)
+  return v?.fall > 0 ? Math.max(0.1, v.fall) : 0
+}
+const LIE = 2.4 // s a fainted pet lies where it fell before it goes off to rest
 
 const turn = (a, b, max) => {
   const d = Math.atan2(Math.sin(b - a), Math.cos(b - a))
@@ -25,6 +41,8 @@ export class Pet {
     this.vx = 0
     this.vz = 0
     this.lunge = 0
+    this.faint = -1 // s since it fainted, -1 while it is up
+    this.away = 0 // 0..1: gone to rest out of sight
     this.wait = 0
     this.gx = x
     this.gz = z
@@ -53,10 +71,10 @@ export class Pet {
   draw(dt) {
     const v = this.view
     this.age += dt
-    if (v.pop < 1) {
-      const t = Math.min(1, this.age / 0.4)
-      v.pop = t < 1 ? 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2 : 1
-    }
+    const t = Math.min(1, this.age / 0.4)
+    v.pop = (t < 1 ? 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2 : 1) * (1 - this.away)
+    v.setVisible(this.away < 1)
+    v.tilt += ((this.faint >= 0 ? 1.45 : 0) - v.tilt) * (1 - Math.exp(-10 * dt))
     v.x = this.x
     v.z = this.zz
     v.update(dt)
@@ -104,11 +122,50 @@ export class Squad {
     })
   }
 
+  // A pet of the own army fainted or woke up.
+  rest(p, on, x, z) {
+    if (on === p.faint >= 0) return
+    p.faint = on ? 0 : -1
+    p.vx = p.vz = p.view.speed = 0
+    if (on || p.away === 0) return
+    p.away = 0
+    p.age = 0
+    p.x = x + Math.random() - 0.5
+    p.zz = z + Math.random() - 0.5
+  }
+
   // engaged: { x, z, r } a fight to join. pen: plot index to rest in.
   update(dt, x, z, yaw, speed, engaged, pen = -1) {
     const n = this.list.length
     for (let i = 0; i < n; i++) {
       const p = this.list[i]
+      if (p.faint >= 0) {
+        p.faint += dt
+        p.view.speed = 0
+        const v = me.army.get(p.key)
+        if (v?.fall > 0) {
+          // It waits where it fell for its player.
+          const k = 1 - Math.exp(-9 * dt)
+          p.x += (v.x - p.x) * k
+          p.zz += (v.z - p.zz) * k
+          p.faint = Math.min(p.faint, 1)
+        } else if (pen >= 0) {
+          // At home it sleeps in the pen.
+          if (p.away > 0 || p.bed !== pen) {
+            const g = plotToWorld(pen, (i % 4 - 1.5) * 2.2, PLOT.pen.z0 + 2.4 + (i >> 2) * 2.4)
+            p.x = g.x
+            p.zz = g.z
+            p.bed = pen
+          }
+          p.away = 0
+        } else {
+          p.bed = -1
+          if (p.faint > LIE) p.away = Math.min(1, p.away + dt * 2.5)
+        }
+        p.draw(dt)
+        continue
+      }
+      p.bed = -1
       if (pen >= 0) penWalk(p, pen, dt)
       else if (engaged) {
         // Spread around the target, away from each other and from the player.
@@ -130,6 +187,7 @@ export class Squad {
       // Gently apart, so two pets never share a place.
       for (let j = 0; j < i; j++) {
         const o = this.list[j]
+        if (o.faint >= 0) continue
         const dx = p.x - o.x
         const dz = p.zz - o.zz
         const min = 0.75 * (p.size.scale + o.size.scale)

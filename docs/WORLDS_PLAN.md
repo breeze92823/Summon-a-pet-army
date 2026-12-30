@@ -110,8 +110,11 @@ Everyone has at least 3 attacks, one of its own, and one more below half health.
 - Each world raises creature health, power, income and prices together (about 5x). Upgrades, drums, camps
   and slots open world by world (`CAPS`), so every world has its own shopping list.
 - A drum can teach only so much Power (`teaches`), and a boss asks for what the last drum of its world
-  teaches. That keeps fast tapping, boosts and luck from skipping hours, and makes Coins, Power, pets and
+  teaches. That keeps boosts and luck from skipping hours, and makes Coins, Power, pets and
   upgrades all matter.
+- The drum takes one beat every 2 s, and a beat pays for that time, so clicking fast earns nothing extra.
+- Pets have health. The typical player sees one fall about once an hour and saves four of five; boss health
+  allows for pets that drop out of the fight (`FIGHT` in `tools/calibrate.mjs`).
 - The drum cools down while it is beaten and warms up while the player fights (`DRUM.spirit`).
 - `npm run simulate` plays all worlds with the real rules for four kinds of player;
   `node tools/calibrate.mjs --write` sets boss health, creature health and drum prices from what the
@@ -122,9 +125,9 @@ Everyone has at least 3 attacks, one of its own, and one more below half health.
 | Player | Result |
 |---|---|
 | Typical, non-stop | every world and every total within 15% of the table in the task; Godfall after about 28 hours |
-| Fastest, non-stop | quickest of 36 runs enters Godfall after 24:50 |
-| Regular, 4 hours a day | Hollow, Jungle, Isles, Godfall at the end of days 1 to 4 in at least 78% of runs |
-| Light, 1 hour a day | Godfall on day 8 or 9, never more than 2 days in one world |
+| Fastest, non-stop | quickest of 36 runs enters Godfall after 24:38 |
+| Regular, 4 hours a day | Jungle and Godfall at the end of days 2 and 4 in every run; often one world ahead of plan on days 1 and 3 |
+| Light, 1 hour a day | Godfall on day 7 to 9, never more than 2 days in one world |
 
 Runs differ by about 30 minutes at the end, so look at 24 seeds or more before trusting a change.
 

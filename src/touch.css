@@ -57,5 +57,6 @@
   width: calc(var(--punch) + var(--jump) + 6px);
   height: calc(var(--punch) + 8px);
 }
+.touch-btn.wait::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(#0000 calc(var(--ready) * 360deg), #1d1424a6 0); }
 .touch-btn.punch { right: 0; bottom: 4px; width: var(--punch); height: var(--punch); background: #f08a24; }
 .touch-btn.jump { left: 0; bottom: 4px; width: var(--jump); height: var(--jump); background: #3f8be0; }

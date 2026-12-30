@@ -15,7 +15,6 @@ const pens = Array.from({ length: PLOT_COUNT }, () => new Squad())
 let owners = [] // plot -> { name, plotLv, drumLv, pen } | null
 let sig = []
 let side = 1
-let hold = 0
 let taps = 0
 
 // Called when entering the hub and whenever anyone's camp changes.
@@ -60,6 +59,7 @@ const rawIncome = () => penRaw(me.p) + activeRaw(me.p)
 // `mine`: the player's own squad, which rests in the pen while they are home.
 export function updateCamps(dt, mine, wantPlate) {
   if (zone?.id !== 'hub') return
+  zone.setRing(drumReady())
   const cam = G.camera.position
   const crew = pens[me.plot].list.length + (me.home ? mine.list.length : 0)
   for (let i = 0; i < PLOT_COUNT; i++) {
@@ -81,7 +81,7 @@ export function updateCamps(dt, mine, wantPlate) {
   if (me.home) {
     for (const p of mine.list) {
       pay(p, dt, crew)
-      wantPlate('pet', p, p.x, p.top + 0.25, p.zz, crew > 10 ? 15 : 24)
+      if (!me.army.has(p.key)) wantPlate('pet', p, p.x, p.top + 0.25, p.zz, crew > 10 ? 15 : 24)
     }
   }
 }
@@ -98,29 +98,26 @@ export function nearDrum() {
 // Combat asks first: near the own drum the action button beats it. Returns true while it does.
 export function drumAction(avatar) {
   return (dt, tapped) => {
-    hold -= dt
+    const wait = lastBeat + DRUM.cooldown - G.time // s until the drum can be beaten again
     if (!nearDrum()) {
       taps = inputState.tapped
       return false
     }
     player.aim = inputState.action || avatar().animator?.drumming > 0 ? Math.atan2(P.x - player.position.x, P.z - player.position.z) : null
-    if (tapped && taps !== inputState.tapped) {
-      taps = inputState.tapped
-      beat(avatar(), G.link.now() - (performance.now() - inputState.lastTap))
-      hold = DRUM.holdEvery
-    } else if (inputState.action && hold <= 0) {
-      beat(avatar(), G.link.now())
-      hold = DRUM.holdEvery
-    }
+    const tap = tapped && taps !== inputState.tapped
+    taps = inputState.tapped
+    // A tap while the drum still rings does nothing; holding beats it by itself, a little later.
+    if (wait <= 0 && (tap || (inputState.action && wait <= -DRUM.holdLate))) beat(avatar())
     return true
   }
 }
 
-let lastBeat = 0
-function beat(avatar, t) {
-  if (G.time - lastBeat < 1 / DRUM.maxRate) return
+let lastBeat = -99
+// 0 right after a beat .. 1 when the drum can be beaten again.
+export const drumReady = () => Math.min(1, (G.time - lastBeat) / DRUM.cooldown)
+function beat(avatar) {
   lastBeat = G.time
-  G.link.send('drum', { t })
+  G.link.send('drum', { t: G.link.now() })
   side = -side
   avatar.animator?.beat(side)
   strikeAt(me.plot, me.p.drum, 1)

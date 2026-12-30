@@ -174,5 +174,16 @@ export function installTouch() {
     },
     { capture: true },
   )
-  return { setAction: (icon) => (punch.innerHTML = ICONS[icon]) }
+  let cool = 1
+  return {
+    setAction: (icon) => (punch.innerHTML = ICONS[icon]),
+    // 0..1: how far the button is from working again, drawn as a filling circle.
+    setReady(k) {
+      k = Math.round(k * 40) / 40
+      if (k === cool) return
+      cool = k
+      punch.classList.toggle('wait', k < 1)
+      punch.style.setProperty('--ready', k)
+    },
+  }
 }

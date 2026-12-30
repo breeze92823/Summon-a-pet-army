@@ -1,11 +1,12 @@
 // The game's windows: Army, Index, Shop, Upgrades, Tips, Offline earnings and the knockout screen.
 // One at a time. They redraw from the profile and only ever ASK the server to change something.
-import { ARMY, BOUNTY, DAILY, DRUMS, GIFTS, LOCKED_ZONES, PLOTS, QUESTS, RARITIES, RARITY_ORDER, SHOP, SIZES, SPECIES, SPECIES_IDS, STARS, UPGRADES, WORLD_REWARD, ZONES, bossSpecies, speciesOf, zoneById } from '../shared/balance.js'
+import { ARMY, BOUNTY, DAILY, DRUM, DRUMS, GIFTS, LOCKED_ZONES, PET, PLOTS, QUESTS, RARITIES, RARITY_ORDER, SHOP, SIZES, SPECIES, SPECIES_IDS, STARS, UPGRADES, WORLD_REWARD, ZONES, bossSpecies, speciesOf, zoneById } from '../shared/balance.js'
 import { WILD } from '../shared/layout.js'
 import * as R from '../shared/rules.js'
 import { audio } from '../audio.js'
 import * as bloxity from '../bloxity.js'
 import { G, emit, me, on } from '../game/ctx.js'
+import { petFall, petRest, petShare } from '../game/pets.js'
 import { button, clock, esc, h } from './dom.js'
 import { ICONS } from './icons.js'
 import { layout } from './layout.js'
@@ -19,6 +20,7 @@ let open = null // { name, shade, draw }
 export const windowOpen = () => open?.name ?? null
 export function installWindows(root) {
   ui = root
+  on('army', () => open?.name === 'army' && armyHealth(open.shade))
   on('profile', (keys) => open?.draw && open.uses.some((k) => k in keys) && open.draw())
 }
 
@@ -75,10 +77,29 @@ function petCard(pet, selected, fn) {
   const sp = SPECIES[pet.s]
   const size = SIZES[pet.z]
   const r = RARITIES[sp.rarity]
-  const b = button(`pet r-${sp.rarity} ${selected ? 'sel' : ''}`, `<div class="pic">${pic(pet.s, pet.g)}</div><i class="lv out">Lv ${R.petLevel(pet)}</i><b class="out">${esc(sp.name.replace(/^The |,.*$/g, ''))}</b><small class="out" style="color:${pet.g ? '#ffe27a' : size.color}">${R.petTitle(pet)}</small><span class="pw out">${ico('paw')}${R.fmt(R.petPower(pet))}</span>`, fn, `${size.name} ${sp.name}`)
+  const b = button(`pet r-${sp.rarity} ${selected ? 'sel' : ''}`, `<div class="pic">${pic(pet.s, pet.g)}</div><i class="hpb"><u></u></i><i class="zz out"></i><i class="lv out">Lv ${R.petLevel(pet)}</i><b class="out">${esc(sp.name.replace(/^The |,.*$/g, ''))}</b><small class="out" style="color:${pet.g ? '#ffe27a' : size.color}">${R.petTitle(pet)}</small><span class="pw out">${ico('paw')}${R.fmt(R.petPower(pet))}</span>`, fn, `${size.name} ${sp.name}`)
   b.style.setProperty('--r', r.color)
   b.style.setProperty('--l', r.light)
+  b.dataset.pet = pet.id
   return b
+}
+// Health bars and rest times on the cards, without drawing the window again.
+function armyHealth(root) {
+  for (const b of root.querySelectorAll('[data-pet]')) {
+    const id = +b.dataset.pet
+    const hp = petShare(id)
+    const rest = petRest(id)
+    b.classList.toggle('rest', rest > 0)
+    b.querySelector('.zz').textContent = petFall(id) ? 'FALLEN' : rest ? `REST ${clock(rest)}` : ''
+    const wake = root.querySelector('.wake')
+    if (wake && +wake.dataset.wake === id) {
+      if (rest) wake.lastElementChild.lastChild.textContent = R.fmt(R.wakePrice(me.p, rest))
+      else wake.remove()
+    }
+    const bar = b.querySelector('.hpb')
+    bar.className = `hpb ${hp <= 0.25 ? 'low' : hp <= 0.55 ? 'mid' : ''}`
+    bar.firstChild.style.transform = `scaleX(${hp.toFixed(3)})`
+  }
 }
 
 let selected = null
@@ -110,6 +131,7 @@ export function openArmy() {
     const tray2 = body.querySelector('.s')
     for (const x of stored) tray2.append(petCard(x, x.id === selected, pick(x)))
     if (!stored.length) tray2.append(h('div', 'empty', 'Empty'))
+    armyHealth(body)
 
     const equip = () => {
       send('equip', { id: selected })
@@ -128,6 +150,14 @@ export function openArmy() {
         open.draw()
       }))
       else if (active.length < p.slots) foot.append(button('btn', 'EQUIP', equip))
+      if (petRest(pet.id)) {
+        const wake = button('btn wake', `WAKE ${price(R.wakePrice(me.p, petRest(pet.id)))}`, () => {
+          audio.ui('click')
+          send('wake', { id: pet.id })
+        })
+        wake.dataset.wake = pet.id
+        foot.append(wake)
+      }
       const rare = RARITY_ORDER.indexOf(R.petRarity(pet)) >= 2 || pet.z >= 4 || pet.g
       foot.append(button('btn red', confirmSell === pet.id ? 'REALLY SELL?' : `${ico('coin')}SELL ${R.fmt(R.petPrice(pet))}`, () => {
         if (rare && confirmSell !== pet.id) {
@@ -397,7 +427,7 @@ export function openSign(kind) {
   show(kind, { title: kind === 'drum' ? 'DRUM' : 'CAMP', small: true, uses: ['coins', kind] }, (body, foot) => {
     const lv = me.p[kind]
     const next = list[lv + 1]
-    const line = (x) => (kind === 'drum' ? `+${R.fmt(x.power)} Power per beat, teaches up to about ${R.fmt(x.teaches)}` : `${x.pen} pets live in the pen. Away: ${Math.round(x.off * 100)}% of your income`)
+    const line = (x) => (kind === 'drum' ? `+${R.fmt((x.power * DRUM.cooldown) / DRUM.holdEvery)} Power per beat, teaches up to about ${R.fmt(x.teaches)}` : `${x.pen} pets live in the pen. Away: ${Math.round(x.off * 100)}% of your income`)
     const shot = (n) => `<img class="thing" alt="" src="${kind === 'drum' ? thing(`drum${n}`, () => buildDrum(n), { height: 2, wide: 3.4 }) : thing(`plot${n}`, () => buildPlot(n, true), { height: 6, wide: 30, up: 0.62 })}">`
     body.innerHTML = `<div class="item">${shot(lv)}<div class="t"><b>${list[lv].name}</b><small>${line(list[lv])}</small></div></div>${next ? `<div class="center" style="font-size:22px">▼</div><div class="item" style="background:#e3f7d3">${shot(lv + 1)}<div class="t"><b>${next.name}</b><small>${line(next)}</small></div></div>` : '<p class="center">This is the best one!</p>'}`
     foot.innerHTML = ''
@@ -410,7 +440,8 @@ export function openSign(kind) {
 export function openTips() {
   const rows = [
     ['fist', 'Punch', 'Hold to keep punching. Every third hit is stronger.'],
-    ['drum', 'Drum', 'Hold to beat it, or tap when the ring lights up for a small bonus. A drum warms up again while you fight.'],
+    ['drum', 'Drum', `It needs ${DRUM.cooldown} seconds between beats. Hold to keep beating it, or tap right when the ring is full for a small bonus. A drum warms up again while you fight.`],
+    ['heart', 'Pet health', `Pets fight while you punch and come back when you stop. Up to Epic they can be lost: when one falls, stand beside it within ${PET.rescue} seconds. Rarer and golden pets only faint and need a rest.`],
     ['star', 'Levels', 'Pets gain levels by working and by fighting beside you.'],
     ['tent', 'Away', 'Your camp works on while you are gone, and you come back rested: +50% Coins and drum Power for a while.'],
     ['fence', 'Pen', 'Stored pets live in your pen and earn Coins all the time. Pets with you earn while you are home.'],

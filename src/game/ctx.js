@@ -16,6 +16,7 @@ export const me = {
   id: '', name: 'Player', plot: 0, zone: 'meadow',
   p: null, // the saved profile (shared/rules.js)
   hp: 100, down: false, seed: 1, punches: 0,
+  army: new Map(), // pet id -> { hp, max, rest, fall, x, z, at, save } of the own pets that are not at full health
   knobs: {},
   home: false, // standing in the own plot
 }

@@ -10,8 +10,8 @@ import { mulberry32 } from './rng.mjs'
 // avoided. walk: share of the top speed. think: s before each thing. menu: s per purchase.
 // ready: attempts a boss when the fight should take at most this many s.
 export const TYPES = {
-  typical: { skill: 0.82, boss: 0.7, dodge: 0.8, walk: 0.85, think: 1.3, menu: 2.6, ready: 190, rhythm: false, boosts: 0.25, wise: false, chest: 0.7, trip: [7, 11] },
-  fastest: { skill: 0.98, boss: 0.92, dodge: 0.97, walk: 1, think: 0.25, menu: 0.9, ready: 200, rhythm: true, boosts: 1, wise: true, chest: 1, trip: [10, 10] },
+  typical: { rescue: 0.8, skill: 0.82, boss: 0.7, dodge: 0.8, walk: 0.85, think: 1.3, menu: 2.6, ready: 190, rhythm: false, boosts: 0.25, wise: false, chest: 0.7, trip: [7, 11] },
+  fastest: { rescue: 0.97, skill: 0.98, boss: 0.92, dodge: 0.97, walk: 1, think: 0.25, menu: 0.9, ready: 200, rhythm: true, boosts: 1, wise: true, chest: 1, trip: [10, 10] },
 }
 // Hours of the day (0 = first start) at which someone plays: [start, length].
 export const HABITS = {
@@ -41,12 +41,15 @@ export function play({ seed = 1, type = 'typical', habit = null, until = 'godfal
     lastBig = active
     bigs++
   }
+  const army = { fell: 0, lost: 0, fainted: 0 }
   const fights = { kills: 0, secs: 0, tries: 0, falls: 0, bossSecs: [], bossTries: 0 }
 
   const w = new GameWorld((id, msg, d) => {
     if (msg === 'summoned' || msg === 'soulOpened' || msg === 'joined') d.isNew && big()
     else if (msg === 'questDone') big()
     else if (msg === 'bought') big()
+    else if (msg === 'petHp') d.fall > 0 ? army.fell++ : d.rest > 0 && army.fainted++
+    else if (msg === 'petLost') army.lost++
     else if (msg === 'beat') power.drum += d.got
     else if (msg === 'defeated') power.fights += d.power
     else if (msg === 'sold') coins.sold += d.coins
@@ -149,6 +152,35 @@ export function play({ seed = 1, type = 'typical', habit = null, until = 'godfal
     return d.punch * skill + d.pets
   }
 
+  // A fallen pet: most players run over, some notice too late.
+  const seenFall = new Set()
+  function rescue() {
+    for (const [id, v] of s.hurt) {
+      if (!(v.fall > 0) || seenFall.has(id)) continue
+      if (rand() > T.rescue) {
+        seenFall.add(id)
+        continue
+      }
+      const [x, z] = [s.x, s.z]
+      wait(0.9, 0.1)
+      s.x = v.x
+      s.z = v.z
+      for (let i = 0; i < 40 && v.fall > 0 && !s.down; i++) {
+        s.heardAt = now
+        wait(0.1, 0.1)
+      }
+      s.x = x
+      s.z = z
+    }
+    for (const id of seenFall) if (!(s.hurt.get(id)?.fall > 0)) seenFall.delete(id)
+  }
+  function waitFallen() {
+    while (w.fallen(s) && !s.down) {
+      s.heardAt = now
+      wait(0.5, 0.1)
+    }
+  }
+
   function fight(c) {
     doing = 'hunt'
     put(c.x, c.zz + 1.5)
@@ -160,9 +192,11 @@ export function play({ seed = 1, type = 'typical', habit = null, until = 'godfal
       s.z = c.zz + 1.2
       send('punch', { i: c.i })
       wait(R.punchEvery(p) / T.skill, 0.1)
+      rescue()
       if (++hits > 400) break
     }
     if (s.down) return stand()
+    waitFallen()
     if (c.state !== 'defeated') return
     fights.kills++
     fights.secs += (now - t0) / 1000
@@ -182,6 +216,7 @@ export function play({ seed = 1, type = 'typical', habit = null, until = 'godfal
   function go(to, by) {
     if (s.down) stand()
     if (s.zone === to) return
+    waitFallen()
     if (by === 'door') put(WILD[s.zone].door.x, WILD[s.zone].door.z + 2)
     else if (to !== 'hub') {
       if (s.zone !== 'hub') go('hub')
@@ -268,15 +303,9 @@ export function play({ seed = 1, type = 'typical', habit = null, until = 'godfal
     put(at.x, at.z)
     doing = 'drum'
     for (let t = 0; t < max; ) {
-      if (T.rhythm) {
-        const beat = Math.ceil((now + 1) / (DRUM.beat * 1000)) * DRUM.beat
-        const dt = Math.max(0.1, beat - now / 1000)
-        wait(dt, 0.1)
-        t += dt
-      } else {
-        wait(DRUM.holdEvery, 0.1)
-        t += DRUM.holdEvery
-      }
+      const dt = DRUM.cooldown + (T.rhythm ? 0.1 : DRUM.holdLate)
+      wait(dt, 0.1)
+      t += dt
       send('drum', { t: now })
       if (p.tut !== 5 && p.spirit < 1) break
     }
@@ -352,7 +381,9 @@ export function play({ seed = 1, type = 'typical', habit = null, until = 'godfal
       s.z = b.z + 4.5
       send('punch', { i: 'boss' })
       wait(R.punchEvery(p) / T.boss, 0.1)
+      rescue()
     }
+    waitFallen()
     fights.bossSecs.push((now - t0) / 1000)
     if (!p.wins[zone]) nextTry = active + 600
     else wait(T.wise ? 2 : 8)
@@ -394,6 +425,6 @@ export function play({ seed = 1, type = 'typical', habit = null, until = 'godfal
     if (sessions) pauseIfDue()
   }
   gaps.push([active - lastBig, active, topId()])
-  return { seed, type, habit, worlds, days, hours: active / 3600, spent, coins, power, gaps: gaps.sort((a, b) => b[0] - a[0]).slice(0, 5), bigs, fights, end: { coins: p.coins, power: p.power, drum: p.drum, plot: p.plot, slots: p.slots, up: p.up, found: R.foundCount(p), worlds: p.worlds.length, zone: topId() } }
+  return { seed, type, habit, worlds, days, hours: active / 3600, spent, coins, power, gaps: gaps.sort((a, b) => b[0] - a[0]).slice(0, 5), bigs, fights, army, end: { coins: p.coins, power: p.power, drum: p.drum, plot: p.plot, slots: p.slots, up: p.up, found: R.foundCount(p), worlds: p.worlds.length, zone: topId() } }
 }
 export { BOSSES, ZONES }

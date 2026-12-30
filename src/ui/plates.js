@@ -3,10 +3,11 @@ import { Vector3 } from 'three'
 import { RARITIES, SIZES, SPECIES } from '../shared/balance.js'
 import { fmt, petIncome, petLevel, petTitle } from '../shared/rules.js'
 import { G } from '../game/ctx.js'
-import { esc, h, setText } from './dom.js'
+import { petFall, petRest, petShare } from '../game/pets.js'
+import { clock, esc, h, setText } from './dom.js'
 import { layout } from './layout.js'
 
-const POOL = 14
+const POOL = 20
 const v = new Vector3()
 let root = null
 const plates = []
@@ -24,7 +25,7 @@ export function installPlates(ui) {
   }
 }
 
-// Asks for a plate this frame. kind: 'wild' | 'pet' | 'player' | 'boss'.
+// Asks for a plate this frame. kind: 'wild' | 'pet' | 'ally' (health of an own pet) | 'player' | 'boss'.
 export function want(kind, ref, x, y, z, far) {
   const c = G.camera.position
   const d = Math.hypot(c.x - x, c.y - y, c.z - z)
@@ -37,6 +38,8 @@ export function want(kind, ref, x, y, z, far) {
   w.y = y
   w.z = z
   w.d = kind === 'player' ? d * 0.6 : d
+  w.k = kind !== 'ally' ? 1 : petFall(ref.key) ? 1.5 : 0.85
+  if (w.k > 1) w.d = 0 // a pet that needs help comes before everything else
 }
 
 function fill(p, w) {
@@ -50,6 +53,11 @@ function fill(p, w) {
     setText(p.extra, '')
     return
   }
+  if (w.kind === 'ally') {
+    p.small.textContent = p.name.textContent = ''
+    setText(p.extra, '')
+    return
+  }
   const size = SIZES[r.z]
   const sp = SPECIES[r.s]
   const rar = RARITIES[sp.rarity]
@@ -60,7 +68,7 @@ function fill(p, w) {
 }
 
 export function updatePlates() {
-  const limit = layout.compact ? 8 : POOL
+  const limit = layout.compact ? 13 : POOL
   const list = wants.slice(0, used).sort((a, b) => a.d - b.d)
   used = 0
   const width = layout.w
@@ -80,10 +88,21 @@ export function updatePlates() {
       fill(p, w)
     }
     if (w.kind === 'pet') setText(p.extra, `Lv ${petLevel(w.ref.d)}  $${fmt(petIncome(w.ref.d))}/s`)
-    if (w.kind === 'wild') {
-      const hp = Math.max(0, Math.min(1, w.ref.hp / w.ref.max))
+    if (w.kind === 'ally') {
+      const rest = petRest(w.ref.key)
+      const fall = petFall(w.ref.key)
+      setText(p.extra, fall ? `SAVE ME! ${Math.ceil(fall)}` : rest ? `Resting ${clock(rest)}` : '')
+      p.e.classList.toggle('rest', rest > 0 || fall > 0)
+      p.e.classList.toggle('fall', fall > 0)
+    }
+    if (w.kind === 'wild' || w.kind === 'ally') {
+      const hp = w.kind === 'ally' ? petShare(w.ref.key) : Math.max(0, Math.min(1, w.ref.hp / w.ref.max))
       if (hp !== p.hp) {
         p.hp = hp
+        if (w.kind === 'ally') {
+          p.e.classList.toggle('mid', hp <= 0.55 && hp > 0.25)
+          p.e.classList.toggle('low', hp <= 0.25)
+        }
         p.fill.style.transform = `scaleX(${hp.toFixed(3)})`
       }
     }
@@ -91,7 +110,8 @@ export function updatePlates() {
       p.shown = true
       p.e.style.display = ''
     }
-    const k = Math.max(0.55, Math.min(1, 20 / w.d)) * (layout.compact ? 0.82 : 1)
+    const d = w.k > 1 ? 20 : w.d
+    const k = Math.max(0.55, Math.min(1, 20 / d)) * (layout.compact ? 0.82 : 1) * w.k
     p.e.style.transform = `translate3d(${((v.x * 0.5 + 0.5) * width).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * height).toFixed(1)}px, 0) translate(-50%, -100%) scale(${k.toFixed(2)})`
   }
   for (const p of plates) {

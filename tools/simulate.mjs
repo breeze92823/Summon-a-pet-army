@@ -106,6 +106,7 @@ if (!isMainThread) {
     console.log('Coins: ', share('coins'))
     console.log('Power: ', share('power'))
     console.log(`fights: a creature takes ${(runs.reduce((a, r) => a + r.fights.secs / r.fights.kills, 0) / runs.length).toFixed(1)} s, a boss ${med(runs.map((r) => med(r.fights.bossSecs))).toFixed(0)} s in ${med(runs.map((r) => r.fights.bossTries))} tries for 9, knocked out ${med(runs.map((r) => r.fights.falls))} times`)
+    console.log(`own pets: ${med(runs.map((r) => r.army.fell))} fell, ${med(runs.map((r) => r.army.lost))} lost, ${med(runs.map((r) => r.army.fainted))} fainted`)
     const e = runs[0].end
     console.log(`at the end (first run): ${e.power.toExponential(1)} Power, drum ${e.drum}, camp ${e.plot}, slots ${e.slots}, upgrades ${Object.values(e.up).join('/')}, ${e.found}/80 found, ${e.worlds} worlds complete`)
   }

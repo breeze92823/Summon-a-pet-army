@@ -110,12 +110,19 @@ export async function build(detail, ctx) {
   const drumSign = labels.push({ text: '', ...signAt(PLOT.drumSign, 4) }) - 1
   const plotSign = labels.push({ text: '', ...signAt(PLOT.plotSign, 4) }) - 1
 
-  // The rhythm ring around the own drum
-  const ring = new Mesh(new RingGeometry(1.75, 2, 36).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: '#ffe27a', transparent: true, depthWrite: false }))
-  ring.userData.ownMaterial = true
+  // The ring around the own drum fills up while it cannot be beaten yet.
+  const RING = 48
   const own = plotToWorld(ctx.plot, PLOT.drum.x, PLOT.drum.z)
-  ring.position.set(own.x, 0.5, own.z)
-  group.add(ring)
+  const rings = [['#2b1a12', 0.45, 0.49], ['#ffe27a', 1, 0.52]].map(([color, opacity, y]) => {
+    const m = new Mesh(new RingGeometry(1.95, 2.35, RING).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color, opacity, transparent: true, depthWrite: false }))
+    m.userData.ownMaterial = true
+    m.position.set(own.x, y, own.z)
+    group.add(m)
+    return m
+  })
+  const ring = rings[1]
+  let ready = 1
+  let pulse = 0
 
   const zone = {
     group, labels, board, lockedText,
@@ -125,6 +132,12 @@ export async function build(detail, ctx) {
     triggers,
     plots,
     ring,
+    // k: 0 right after a beat .. 1 ready again
+    setRing(k) {
+      if (k >= 1 && ready < 1) pulse = 1
+      ready = k
+      ring.geometry.setDrawRange(0, Math.round(k * RING) * 6)
+    },
     // who: { name, plot, plotLv, drumLv } of a camp's owner, or null when it is free.
     setPlot(i, who) {
       const pl = plots[i]
@@ -173,10 +186,10 @@ export async function build(detail, ctx) {
         if (Math.abs(p.wobble) < 0.002 && Math.abs(p.wobbleV) < 0.05) p.wobble = p.wobbleV = 0
         p.drum.scale.set(1 - p.wobble * 0.5, 1 + p.wobble, 1 - p.wobble * 0.5)
       }
-      const beat = (now / 1000 / DRUM.beat) % 1
-      const k = 1 + (1 - beat) * 0.55 // closes on the drum exactly on the beat
+      pulse = Math.max(0, pulse - dt * 4)
+      const k = 1 + pulse * 0.18
       ring.scale.set(k, 1, k)
-      ring.material.opacity = beat > 0.8 || beat < 0.2 ? 1 : 0.35
+      ring.material.opacity = ready >= 1 ? 1 : 0.6
     },
   }
   return zone
